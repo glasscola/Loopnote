@@ -1,0 +1,2 @@
+const test=require('node:test'),assert=require('node:assert/strict'),C=require('../app/src/main/assets/core.js');
+test('시간 숫자 칸의 빈칸은 0이고 구분자를 입력할 필요가 없다',()=>{assert.equal(C.timeFromDigits(['','','','','']),0);assert.equal(C.timeFromDigits(['','1','','2','3']),623);assert.equal(C.timeFromDigits(['0','0','5','9','9']),599);assert.equal(C.timeFromDigits(['9','9','9','5','9','9']),599999);assert.equal(C.timeFromDigits(['0','0','6','0','0']),null);assert.equal(C.timeFromDigits(['0','x','0','0','0']),null);});

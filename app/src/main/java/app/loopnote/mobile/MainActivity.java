@@ -1,0 +1,221 @@
+package app.loopnote.mobile;
+
+import android.app.Activity;
+import android.app.PictureInPictureParams;
+import android.content.Intent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Build;
+import android.util.Rational;
+import android.view.View;
+import android.view.Gravity;
+import android.view.WindowManager;
+import android.view.MotionEvent;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Button;
+import android.webkit.WebMessage;
+import android.webkit.WebMessagePort;
+import android.webkit.WebChromeClient;
+import android.webkit.ConsoleMessage;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Native sharing, private storage, audio focus and PiP around the bundled UI. */
+public class MainActivity extends Activity {
+    private static final String ORIGIN = "https://app.loopnote.mobile/";
+    private WebView web;
+    private boolean ready, wasPip, destroyed;
+    private boolean popupConfigured,closingOverlay;
+    private long sessionRevision;
+    private BroadcastReceiver floatingReceiver;
+    private View floatingBar;
+    private View floatingRoot;
+    private String pendingLink;
+    private WebMessagePort bridgePort;
+    private final String channelToken=UUID.randomUUID().toString();
+    private final ExecutorService storageWorker=Executors.newSingleThreadExecutor();
+    protected boolean isSharePopup(){return false;}
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        if(!isSharePopup()&&(!getSharedPreferences("onboarding",MODE_PRIVATE).getBoolean("complete_v4",false)||!android.provider.Settings.canDrawOverlays(this))){
+            startActivity(new Intent(this,SetupActivity.class));finish();return;
+        }
+        if(isSharePopup()){
+            floatingReceiver=new BroadcastReceiver(){@Override public void onReceive(Context context,Intent intent){
+                if(intent.getBooleanExtra("shutdown",false)){
+                    closingOverlay=true;if(ready)js("window.retireFloatingPanel&&retireFloatingPanel()");else finish();
+                }else readFloatingSession();
+            }};
+            IntentFilter filter=new IntentFilter(FloatingBubbleService.SESSION_CHANGED);
+            if(Build.VERSION.SDK_INT>=33)registerReceiver(floatingReceiver,filter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(floatingReceiver,filter);
+        }
+        getWindow().setStatusBarColor(Color.rgb(245,247,251));
+        getWindow().setNavigationBarColor(Color.rgb(246,247,250));
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        web=new WebView(this);web.setBackgroundColor(Color.rgb(245,247,251));
+        WebView.setWebContentsDebuggingEnabled(false);
+        if(isSharePopup()){
+            setContentView(createFloatingContent(),new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+            configurePopupWindow();getWindow().getDecorView().post(()->configurePopupWindow());
+        }else setContentView(web);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        web.getSettings().setAllowFileAccess(false);
+        web.getSettings().setAllowContentAccess(false);
+        web.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);
+        web.getSettings().setSupportMultipleWindows(false);
+        web.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){
+                if(!request.isForMainFrame())return false;
+                Uri uri=request.getUrl();
+                if("https".equals(uri.getScheme())&&"app.loopnote.mobile".equals(uri.getHost()))return false;
+                if(isYouTube(uri))openYouTube(uri.toString());
+                return true;
+            }
+            @Override public void onPageFinished(WebView view,String url){if(bridgePort==null)connectBridge();}
+        });
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onConsoleMessage(ConsoleMessage message){
+                if(("LOOPNOTE_DOM_READY:"+channelToken).equals(message.message())){if(bridgePort==null)connectBridge();return true;}
+                return false;
+            }
+        });
+        try{
+            String html=asset("index.html").replace("<head>","<head><script>window.__ANDROID__=true;window.__SHARE_POPUP__=false;window.__FLOATING_PANEL__="+isSharePopup()+";window.__LOOPNOTE_CHANNEL_TOKEN__="+JSONObject.quote(channelToken)+";</script>")
+                .replace("<body>",isSharePopup()?"<body class=\"floating-panel\">":"<body>")
+                .replace("<link rel=\"stylesheet\" href=\"app.css\">","<style>"+asset("app.css")+"</style>")
+                .replace("<script src=\"core.js\"></script>","<script>"+asset("core.js")+"</script>")
+                .replace("<script src=\"app.js\"></script>","<script>"+asset("app.js")+"</script>");
+            web.loadDataWithBaseURL(ORIGIN,html,"text/html","UTF-8",ORIGIN);
+        }catch(Exception error){throw new IllegalStateException("Could not load bundled interface",error);}
+        handleIntent(getIntent());
+        if(isSharePopup())readFloatingSession();
+    }
+    private int dp(float value){return Math.round(value*getResources().getDisplayMetrics().density);}
+    private View createFloatingContent(){
+        FrameLayout container=new FrameLayout(this);floatingRoot=container;
+        container.setMinimumWidth(dp(260));container.setMinimumHeight(dp(360));
+        GradientDrawable background=new GradientDrawable();background.setColor(Color.rgb(245,247,251));background.setCornerRadius(dp(18));container.setBackground(background);container.setClipToOutline(true);
+        LinearLayout bar=new LinearLayout(this);floatingBar=bar;bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(12),0,dp(4),0);bar.setBackgroundColor(Color.rgb(232,239,250));
+        TextView title=new TextView(this);title.setText("⠿");title.setTextSize(12);title.setTextColor(Color.rgb(94,113,142));bar.addView(title,new LinearLayout.LayoutParams(0,dp(40),1));title.setGravity(Gravity.CENTER_VERTICAL);
+        Button minimize=new Button(this);minimize.setText("—");minimize.setTextColor(Color.rgb(65,85,115));minimize.setTextSize(18);minimize.setContentDescription("아이콘으로 접기");minimize.setBackgroundColor(Color.TRANSPARENT);minimize.setMinWidth(0);minimize.setMinimumWidth(0);minimize.setPadding(0,0,0,0);bar.addView(minimize,new LinearLayout.LayoutParams(dp(42),dp(40)));
+        minimize.setOnClickListener(view->{if(ready)js("window.minimizeFloatingPanel&&minimizeFloatingPanel()");else collapsePanel();});
+        Button close=new Button(this);close.setText("×");close.setTextColor(Color.rgb(65,85,115));close.setTextSize(23);close.setContentDescription("Loopnote 아이콘과 창 종료");close.setBackgroundColor(Color.TRANSPARENT);close.setMinWidth(0);close.setMinimumWidth(0);close.setPadding(0,0,0,0);bar.addView(close,new LinearLayout.LayoutParams(dp(42),dp(40)));
+        close.setOnClickListener(view->{if(ready)js("window.closeFloatingPanel&&closeFloatingPanel()");else shutdownOverlay();});
+        View.OnTouchListener drag=new View.OnTouchListener(){float downX,downY;int x,y;@Override public boolean onTouch(View view,MotionEvent event){WindowManager.LayoutParams p=getWindow().getAttributes();switch(event.getActionMasked()){
+            case MotionEvent.ACTION_DOWN:downX=event.getRawX();downY=event.getRawY();x=p.x;y=p.y;return true;
+            case MotionEvent.ACTION_MOVE:int sw=getResources().getDisplayMetrics().widthPixels,sh=getResources().getDisplayMetrics().heightPixels;p.x=Math.max(0,Math.min(sw-p.width,x+Math.round(event.getRawX()-downX)));p.y=Math.max(0,Math.min(Math.max(0,sh-p.height),y+Math.round(event.getRawY()-downY)));getWindow().setAttributes(p);return true;
+            case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:return true;}return false;}};
+        title.setOnTouchListener(drag);bar.setOnTouchListener(drag);
+        // A zero-height weighted WebView collapses inside dialog/wrap-content measurement.
+        // Give the body real bounds and lay it out below the header instead.
+        web.setMinimumHeight(dp(280));
+        FrameLayout.LayoutParams body=new FrameLayout.LayoutParams(-1,-1);body.topMargin=dp(40);
+        container.addView(web,body);container.addView(bar,new FrameLayout.LayoutParams(-1,dp(40)));return container;
+    }
+    private void configurePopupWindow(){
+        boolean firstLayout=!popupConfigured;popupConfigured=true;
+        getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+        getWindow().setDimAmount(0f);
+        getWindow().setGravity(Gravity.TOP|Gravity.LEFT);
+        float density=getResources().getDisplayMetrics().density;
+        android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();getWindowManager().getDefaultDisplay().getMetrics(metrics);
+        int sw=metrics.widthPixels,sh=metrics.heightPixels;
+        int width=Math.min((int)(sw*.86f),(int)(520*density));
+        int height=(int)(sh*.64f);
+        if(floatingRoot!=null){floatingRoot.setMinimumHeight(height);floatingRoot.setMinimumWidth(width);}
+        getWindow().setLayout(width,height);
+        WindowManager.LayoutParams p=getWindow().getAttributes();if(firstLayout){p.x=(sw-width)/2;p.y=(sh-height)/2;}getWindow().setAttributes(p);
+    }
+    private void bubbleCommand(String action){if(FloatingBubbleService.isRunning)try{startService(new Intent(this,FloatingBubbleService.class).setAction(action));}catch(Exception ignored){}}
+    private void collapsePanel(){bubbleCommand(FloatingBubbleService.ACTION_SHOW);moveTaskToBack(true);}
+    private void shutdownOverlay(){YouTubeRemote.get(this).stop();closingOverlay=true;stopService(new Intent(this,FloatingBubbleService.class));finish();}
+    private void readFloatingSession(){android.content.SharedPreferences session=getSharedPreferences("floating_session",MODE_PRIVATE);long revision=session.getLong("revision",0);if(revision!=sessionRevision){sessionRevision=revision;pendingLink=session.getString("link",null);if(ready)deliverPending();}}
+    private void connectBridge(){
+        WebMessagePort[] ports=web.createWebMessageChannel();bridgePort=ports[0];
+        bridgePort.setWebMessageCallback(new WebMessagePort.WebMessageCallback(){
+            @Override public void onMessage(WebMessagePort port,WebMessage message){
+                long requestId=-1;try{JSONObject data=new JSONObject(message.getData());String action=data.optString("action");long id=data.getLong("id");requestId=id;
+                    if("load".equals(action)||"saveVideo".equals(action)){
+                        storageWorker.execute(()->{try{if("load".equals(action))reply(id,LibraryStore.load(MainActivity.this),null);else reply(id,LibraryStore.saveVideo(MainActivity.this,data.getString("videoId"),data.isNull("value")?null:data.getString("value"),data.getLong("expectedRev")),null);}catch(Exception error){reply(id,null,error.getMessage());}});return;
+                    }
+                    Object result=true;
+                    switch(action){
+                        case "ready":ready=true;web.post(()->deliverPending());break;
+                        case "minimize":result=enterMini();break;
+                        case "closeMini":if(isInPictureInPictureMode())web.post(()->finish());break;
+                        case "closePopup":if(isSharePopup())web.post(()->finish());break;
+                        case "collapsePanel":if(isSharePopup())web.post(()->collapsePanel());break;
+                        case "closeOverlay":if(isSharePopup())web.post(()->shutdownOverlay());break;
+                        case "retirePanel":if(isSharePopup())web.post(()->finish());break;
+                        case "showBubble":web.post(()->startActivity(new Intent(MainActivity.this,ShareEntryActivity.class)));break;
+                        case "openSetup":web.post(()->startActivity(new Intent(MainActivity.this,SetupActivity.class)));break;
+                        case "mediaSnapshot":result=YouTubeRemote.get(MainActivity.this).snapshot(data.getString("videoId"),isSharedVideo(data.getString("videoId")));break;
+                        case "mediaStart":
+                            if(!android.provider.Settings.canDrawOverlays(MainActivity.this))throw new Exception("다른 앱 위에 표시를 먼저 허용해 주세요.");
+                            result=YouTubeRemote.get(MainActivity.this).start(data.getString("videoId"),isSharedVideo(data.getString("videoId")),data.getLong("startMs"),data.getLong("endMs"),data.optInt("count",0));
+                            if(!FloatingBubbleService.isRunning)startForegroundService(new Intent(MainActivity.this,FloatingBubbleService.class).setAction(FloatingBubbleService.ACTION_HIDE));break;
+                        case "mediaStop":YouTubeRemote.get(MainActivity.this).stop();break;
+                        case "playing":case "stopped":break;
+                        case "openYoutube":openYouTube(data.optString("url"));break;
+                        default:throw new IllegalArgumentException("알 수 없는 앱 요청이에요.");
+                    }
+                    reply(id,result,null);
+                }catch(Exception problem){if(requestId>=0)reply(requestId,null,problem.getMessage());}
+            }
+        });
+        // Send the capability only to the bundled top-level document, never to YouTube frames.
+        web.postWebMessage(new WebMessage(channelToken,new WebMessagePort[]{ports[1]}),Uri.parse(ORIGIN));
+    }
+    private void reply(long id,Object value,String error){
+        runOnUiThread(()->{if(destroyed||bridgePort==null)return;try{JSONObject response=new JSONObject();response.put("id",id);response.put("result",value==null?JSONObject.NULL:value);if(error!=null)response.put("error",error);bridgePort.postMessage(new WebMessage(response.toString()));}catch(Exception ignored){}});
+    }
+    private String asset(String name)throws Exception{try(InputStream input=getAssets().open(name);ByteArrayOutputStream output=new ByteArrayOutputStream()){byte[] buffer=new byte[8192];int count;while((count=input.read(buffer))!=-1)output.write(buffer,0,count);return output.toString(StandardCharsets.UTF_8.name());}}
+    private void js(String code){if(!destroyed&&web!=null)web.evaluateJavascript(code,null);}
+    private boolean isYouTube(Uri uri){String host=uri.getHost();return "https".equals(uri.getScheme())&&("www.youtube.com".equals(host)||"youtube.com".equals(host)||"m.youtube.com".equals(host)||"music.youtube.com".equals(host)||"youtu.be".equals(host));}
+    private void openYouTube(String value){Uri uri=Uri.parse(value);if(!isYouTube(uri))return;try{startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception ignored){}}
+    private void handleIntent(Intent intent){if(intent==null)return;if(Intent.ACTION_SEND.equals(intent.getAction()))pendingLink=intent.getStringExtra(Intent.EXTRA_TEXT);if(ready)deliverPending();}
+    private void deliverPending(){if(!ready||pendingLink==null)return;String value=pendingLink;pendingLink=null;String method=isSharePopup()?"receiveFloatingYouTubeLink":"receiveYouTubeLink";js("window."+method+"&&"+method+"("+JSONObject.quote(value)+")");}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);handleIntent(intent);if(isSharePopup())readFloatingSession();}
+    private boolean enterMini(){
+        if(!getPackageManager().hasSystemFeature("android.software.picture_in_picture"))return false;
+        try{
+            js("window.onNativePip&&onNativePip(true)");
+            boolean entered=enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(16,10)).build());
+            if(!entered)js("window.onNativePip&&onNativePip(false)");return entered;
+        }catch(Exception ignored){js("window.onNativePip&&onNativePip(false)");return false;}
+    }
+    @Override public void onPictureInPictureModeChanged(boolean pip,Configuration config){super.onPictureInPictureModeChanged(pip,config);wasPip=pip||wasPip;if(floatingBar!=null)floatingBar.setVisibility(pip?View.GONE:View.VISIBLE);js("window.onNativePip&&onNativePip("+pip+")");if(isSharePopup())bubbleCommand(pip?FloatingBubbleService.ACTION_SHOW:FloatingBubbleService.ACTION_HIDE);}
+    @Override protected void onStop(){super.onStop();if(isSharePopup()&&!closingOverlay)bubbleCommand(FloatingBubbleService.ACTION_SHOW);}
+    @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();if(!isInPictureInPictureMode()){wasPip=false;if(isSharePopup()){configurePopupWindow();readFloatingSession();bubbleCommand(FloatingBubbleService.ACTION_HIDE);}else if(ready)js("window.onNativeResume&&onNativeResume()");}}
+    @Override protected void onPostResume(){super.onPostResume();if(isSharePopup()&&web!=null)getWindow().getDecorView().post(()->configurePopupWindow());}
+    @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);if(isSharePopup()&&!isInPictureInPictureMode()){popupConfigured=false;configurePopupWindow();}}
+    private boolean isSharedVideo(String id){String link=getSharedPreferences("floating_session",MODE_PRIVATE).getString("link","");return isSharePopup()&&link.contains(id);}
+    @Override public void onBackPressed(){if(web==null){super.onBackPressed();return;}web.evaluateJavascript("window.onNativeBack&&onNativeBack()",result->{if(!"true".equals(result)){if(isSharePopup())collapsePanel();else finish();}});}
+    @Override protected void onDestroy(){destroyed=true;if(floatingReceiver!=null)unregisterReceiver(floatingReceiver);storageWorker.shutdown();if(bridgePort!=null){bridgePort.close();bridgePort=null;}if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+}
+
