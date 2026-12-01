@@ -21,9 +21,14 @@
  function atCurrentTime(loop,seconds){if(!Number.isFinite(seconds)||seconds<0)throw Error('현재 재생 시각을 확인할 수 없어요.');const tick=Math.round(seconds*10);return {...loop,start:tick,end:tick};}
  function validDraft(loop){return loop&&Number.isInteger(loop.start)&&loop.end===loop.start?!validate({...loop,end:loop.start+1}):loop&&!validate(loop);}
  function withoutRate(value){const {rate,...rest}=value;return rest;}
+ function bookmarkSelection(video, ids) {
+  const wanted = new Set(Array.isArray(ids) ? ids : []);
+  return video.loops.filter(loop => wanted.has(loop.id))
+   .sort((a, b) => a.start - b.start || a.end - b.end);
+ }
  function cleanLibrary(input){
   if(!Array.isArray(input))return [];
-  return input.filter(v=>v&&/^[\w-]{11}$/.test(v.id)).map(v=>({id:v.id,title:String(v.title||'').slice(0,160),rev:Number.isSafeInteger(v.rev)?v.rev:0,updated:Number(v.updated)||0,lastId:typeof v.lastId==='string'?v.lastId:null,draftId:typeof v.draftId==='string'?v.draftId:null,draft:validDraft(v.draft)?withoutRate(v.draft):null,loops:(Array.isArray(v.loops)?v.loops:[]).filter(l=>l&&typeof l.id==='string'&&!validate(l)).map(l=>({id:l.id,name:String(l.name||'이름 없는 구간').slice(0,40),start:l.start,end:l.end,count:l.count,updated:Number(l.updated)||0}))}));
+  return input.filter(v=>v&&/^[\w-]{11}$/.test(v.id)).map(v=>({id:v.id,title:String(v.title||'').slice(0,160),rev:Number.isSafeInteger(v.rev)?v.rev:0,updated:Number(v.updated)||0,repeatIds:Array.isArray(v.repeatIds)?[...new Set(v.repeatIds.filter(id=>typeof id==='string'))]:[],repeatCount:Number.isInteger(v.repeatCount)&&v.repeatCount>=1&&v.repeatCount<=999?v.repeatCount:null,lastId:typeof v.lastId==='string'?v.lastId:null,draftId:typeof v.draftId==='string'?v.draftId:null,draft:validDraft(v.draft)?withoutRate(v.draft):null,loops:(Array.isArray(v.loops)?v.loops:[]).filter(l=>l&&typeof l.id==='string'&&!validate(l)).map(l=>({id:l.id,name:String(l.name||'이름 없는 구간').slice(0,40),start:l.start,end:l.end,count:l.count,updated:Number(l.updated)||0}))}));
  }
  class LoopEngine{
   constructor(){this.active=false;this.completed=0;this.seeking=false;this.seenStart=false;}
@@ -40,5 +45,5 @@
    }return null;
   }
  }
- const api={fmt,fmtHours,parseTime,timeFromDigits,parseLink,validate,atCurrentTime,cleanLibrary,LoopEngine};if(typeof module!=='undefined')module.exports=api;root.LoopCore=api;
+ const api={fmt,fmtHours,parseTime,timeFromDigits,parseLink,validate,atCurrentTime,bookmarkSelection,cleanLibrary,LoopEngine};if(typeof module!=='undefined')module.exports=api;root.LoopCore=api;
 })(typeof window!=='undefined'?window:globalThis);

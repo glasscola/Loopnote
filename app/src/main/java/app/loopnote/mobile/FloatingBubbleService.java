@@ -61,12 +61,34 @@ public final class FloatingBubbleService extends Service {
         YouTubeRemote.get(this).prepare();
         if(ACTION_SHARE.equals(action)){
             String value=intent.getStringExtra(Intent.EXTRA_TEXT);
-            if(value!=null){getSharedPreferences("floating_session",MODE_PRIVATE).edit().putString("link",value).putLong("revision",System.currentTimeMillis()).apply();
+            if(value!=null){YouTubeRemote.get(this).beginShare(sharedVideoId(value));getSharedPreferences("floating_session",MODE_PRIVATE).edit().putString("link",value).putLong("revision",System.currentTimeMillis()).apply();
                 sendBroadcast(new Intent(SESSION_CHANGED).setPackage(getPackageName()));}
         }
         if(ACTION_SHARE.equals(action)||ACTION_OPEN.equals(action))openPanel();
         else if(ACTION_HIDE.equals(action))hide();else{if(panel!=null)panel.hide();show();}
         return START_NOT_STICKY;
+    }
+    static String sharedVideoId(String text) {
+        java.util.regex.Matcher link = java.util.regex.Pattern
+            .compile("https?://[^\\s<>]+", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text.trim());
+        if (!link.find()) return text.trim().matches("[A-Za-z0-9_-]{11}") ? text.trim() : "";
+        android.net.Uri uri = android.net.Uri.parse(link.group());
+        String host = uri.getHost();
+        if (host == null) return "";
+        host = host.toLowerCase(java.util.Locale.ROOT);
+        java.util.List<String> path = uri.getPathSegments();
+        String id = null;
+        if ("youtu.be".equals(host) && !path.isEmpty()) {
+            id = path.get(0);
+        } else if ("youtube.com".equals(host) || "www.youtube.com".equals(host)
+                || "m.youtube.com".equals(host) || "music.youtube.com".equals(host)) {
+            id = uri.getQueryParameter("v");
+            if ((id == null || id.isEmpty()) && path.size() >= 2
+                    && java.util.Arrays.asList("shorts", "embed", "live").contains(path.get(0))) {
+                id = path.get(1);
+            }
+        }
+        return id != null && id.matches("[A-Za-z0-9_-]{11}") ? id : "";
     }
     private int dp(float value){return Math.round(value*getResources().getDisplayMetrics().density);}
     private void updateBounds(){DisplayMetrics metrics=new DisplayMetrics();windows.getDefaultDisplay().getMetrics(metrics);screenWidth=metrics.widthPixels;screenHeight=metrics.heightPixels;}

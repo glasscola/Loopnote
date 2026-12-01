@@ -36,12 +36,32 @@ function getVideo(id){return videos.find(v=>v.id===id);}
 function sorted(){return [...videos].sort((a,b)=>b.updated-a.updated);}
 function renderHome(){
  const items=sorted();$('#videoCount').textContent=videos.length;$('#sideCount').textContent=videos.reduce((sum,v)=>sum+v.loops.length,0);
- $('#videoGrid').innerHTML=items.length?items.map(v=>{const last=v.loops.find(l=>l.id===v.lastId)||v.loops[0];return `<button class="video-card" data-video="${v.id}"><div class="thumbnail" style="display:grid;place-items:center;color:var(--blue)">${icon('loop')}</div><div class="card-content"><div class="card-meta">${last?'<strong>'+esc(last.name)+'</strong>':''}${last?C.fmt(last.start)+' → '+C.fmt(last.end):'구간 설정'}</div><div class="card-sub">저장 구간 ${v.loops.length}개</div></div><span>›</span></button>`;}).join(''):'<div class="empty-state"><p>저장한 구간이 없습니다.</p><button class="button primary" data-action="add">YouTube 링크 추가</button></div>';
+ $('#videoGrid').innerHTML=items.length?items.map(v=>{const last=v.loops.find(l=>l.id===v.lastId)||v.loops[0];return `<button class="video-card" data-video="${v.id}"><div class="thumbnail" style="display:grid;place-items:center;color:var(--blue)">${icon('loop')}</div><div class="card-content"><div class="card-meta">${last?'<strong>'+esc(last.name)+'</strong>':''}${last?C.fmt(last.start)+' → '+C.fmt(last.end):'구간 설정'}</div><div class="card-sub">저장 구간 ${v.loops.length}개</div></div><span>›</span></button>`;}).join(''):'<div class="empty-state"><strong>저장한 구간이 없어요</strong><p>유튜브 영상에서 공유하거나 링크를 추가하세요.</p></div>';
 }
 function home(){if(editorOpen)closeEditor();detailId=null;$('#homeView').classList.remove('hidden');$('#detailView').classList.add('hidden');renderHome();}
-function showDetail(id){detailId=id;const v=getVideo(id);if(!v)return home();$('#homeView').classList.add('hidden');$('#detailView').classList.remove('hidden');$('#detailView').innerHTML=`<button class="detail-back" data-action="home">${icon('back')} 돌아가기</button><button class="button secondary" data-action="detailNew">+ 새 구간</button>`+v.loops.map(l=>`<article class="loop-card"><button class="loop-card-main" data-owner="${v.id}" data-edit="${esc(l.id)}"><strong>${esc(l.name)}</strong><div>${C.fmtHours(l.start)} → ${C.fmtHours(l.end)}</div><p>${countText(l.count)}</p></button><button class="icon-button" data-owner="${v.id}" data-menu="${esc(l.id)}" aria-label="${esc(l.name)} 수정·삭제">${icon('more')}</button></article>`).join('');}
+function showDetail(id) {
+ const scrollTop = detailId === id ? $('#detailBookmarks')?.scrollTop ?? 0 : 0;
+ detailId=id;
+ const video=getVideo(id);
+ if(!video)return home();
+ $('#homeView').classList.add('hidden');
+ $('#detailView').classList.remove('hidden');
+ $('#detailView').innerHTML=`<div class="detail-tools">
+  <button class="detail-back" data-action="home">${icon('back')} 돌아가기</button>
+  <button class="button secondary" data-action="detailNew">+ 새 구간</button>
+ </div><h2 class="detail-heading">이 영상의 북마크</h2>
+ <div id="detailBookmarks" class="saved-loop-list"></div><div id="detailSequenceControls"></div>`;
+ renderBookmarkPicker(video, $('#detailBookmarks'), $('#detailSequenceControls'), true);
+ $('#detailBookmarks').scrollTop = scrollTop;
+}
 function newDraft(ticks=600){return {name:'',start:ticks,end:ticks+100,count:null};}
-function captureDraft(){if(!current||!draft)return Promise.resolve(true);current.draft={...draft};current.draftId=selectedId;return persist();}
+function captureDraft(force=false){
+ if(!current||!draft)return Promise.resolve(true);
+ if(!force&&current.draftId===selectedId&&equalLoop(current.draft,draft))return saveQueue;
+ current.draft={...draft};
+ current.draftId=selectedId;
+ return persist();
+}
 function openEditor(id,loopId=null,autoplay=false,fresh=false,ticks=600){
  if(explicitSaving)return;editorGeneration++;
  if(editorOpen)captureDraft();stopPlayback();lastFocus=document.activeElement;current=getVideo(id);if(!current)return;
@@ -54,22 +74,189 @@ function openEditor(id,loopId=null,autoplay=false,fresh=false,ticks=600){
  document.body.classList.remove('mini-mode');document.body.classList.add('no-scroll');$('#miniPlayer').classList.add('hidden');$('#editorOverlay').classList.remove('hidden');
  $('#playerTitle').textContent=current.title;$('#editorVideoLabel').textContent=current.title;$('#playerStatus').textContent='준비됨';
  if(playerVideo!==id){destroyPlayer();$('#playerPlaceholder').classList.remove('hidden');}
- syncForm();$('.editor-layout').scrollTop=0;renderHome();persist();if(autoplay)startLoop();else $('.editor-layout').scrollTop=0;
+ syncForm();$('.editor-layout').scrollTop=0;renderHome();if(autoplay)startLoop();
 }
 function writeDigits(field,value){
- const group=$('#'+field+'Digits'),hours=document.body.classList.contains('expanded');group.dataset.hours=String(hours);const text=hours?C.fmtHours(value):C.fmt(value);$('#'+field+'Time').value=C.fmt(value);
+ const group=$('#'+field+'Digits');
+ $('#'+field+'Time').value=C.fmt(value);
+ renderDigits(group,value,document.body.classList.contains('expanded'));
+}
+function renderDigits(group,value,hours){
+ const field=group.dataset.field;
+ const prefix=group.hasAttribute('data-bookmark-time') ? 'edit-'+field : field;
+ group.dataset.hours=String(hours);
+ const text=hours?C.fmtHours(value):C.fmt(value);
  const digits=text.replace(/[^0-9]/g,''),decimalAt=digits.length-1,colonAt=digits.length-3;group.innerHTML=[...digits].map((digit,i)=>{
  const sep=i===colonAt||hours&&i===digits.length-5?':':i===decimalAt?'.':'';
  const place=hours&&i<digits.length-5?'시':i<colonAt?'분':i<decimalAt?'초':'0.1초';
- return (sep?`<span class="digit-separator" aria-hidden="true">${sep}</span>`:'')+`<input id="${field}Digit${i}" class="digit-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" placeholder="0" value="${digit}" autocomplete="off" aria-label="${field==='start'?'시작':'끝'} ${place} ${i+1}번째 숫자" data-max="${i===colonAt||hours&&i===digits.length-5?5:9}">`;
+ return (sep?`<span class="digit-separator" aria-hidden="true">${sep}</span>`:'')+`<input id="${prefix}Digit${i}" class="digit-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" placeholder="0" value="${digit}" autocomplete="off" aria-label="${field==='start'?'시작':'끝'} ${place} ${i+1}번째 숫자" data-max="${i===colonAt||hours&&i===digits.length-5?5:9}">`;
  }).join('');
 }
-function readDigits(group){const field=group.dataset.field;draft[field]=C.timeFromDigits([...group.querySelectorAll('input')].map(e=>e.value),group.dataset.hours==='true');$('#'+field+'Time').value=C.fmt(draft[field]);changed();}
+function readDigitValue(group){
+ return C.timeFromDigits([...group.querySelectorAll('input')].map(input=>input.value),group.dataset.hours==='true');
+}
+function readDigits(group){
+ if(group.hasAttribute('data-bookmark-time')){
+  $('#editBookmarkError').textContent='';
+  return;
+ }
+ const field=group.dataset.field;
+ draft[field]=readDigitValue(group);
+ $('#'+field+'Time').value=C.fmt(draft[field]);
+ changed();
+}
 function syncForm(){
  $('#loopName').value=draft.name||'';writeDigits('start',draft.start);writeDigits('end',draft.end);if(draft.count!==null)finiteCount=draft.count;$('#countInput').value=finiteCount;renderPresets();renderSettings();
 }
 
-function renderPresets(){const select=$('#presetSelect');select.innerHTML='<option value="">구간 선택</option>'+current.loops.map(l=>`<option value="${esc(l.id)}">${esc(l.name)} · ${C.fmtHours(l.start)}</option>`).join('');select.value=selectedId||'';$('#savedLoopList').innerHTML=current.loops.length?current.loops.map(l=>`<div class="bookmark-row"><button class="saved-loop ${l.id===selectedId?'active':''}" data-preset="${esc(l.id)}" data-owner="${current.id}"><span><strong>${esc(l.name)}</strong><br>${C.fmtHours(l.start)} → ${C.fmtHours(l.end)}</span><small>${countText(l.count)}</small></button><button class="icon-button" data-owner="${current.id}" data-menu="${esc(l.id)}" aria-label="${esc(l.name)} 수정·삭제">${icon('more')}</button></div>`).join(''):'<p class="empty-bookmarks">이 영상에 저장한 구간이 없습니다.</p>';}
+function renderPresets() {
+ const select=$('#presetSelect');
+ select.innerHTML='<option value="">구간 선택</option>'+current.loops.map(loop=>
+  `<option value="${esc(loop.id)}">${esc(loop.name)} · ${C.fmtHours(loop.start)}</option>`).join('');
+ select.value=selectedId||'';
+ renderBookmarkPicker(current, $('#savedLoopList'), $('#overlaySequenceControls'), false);
+}
+
+const bookmarkChoices = new Map();
+let activeSequence = null;
+let sourceChanged = false;
+
+function bookmarkChoice(video) {
+ if (!bookmarkChoices.has(video.id)) {
+  bookmarkChoices.set(video.id, { ids: new Set(video.repeatIds || []), count: video.repeatCount ?? null });
+ }
+ return bookmarkChoices.get(video.id);
+}
+
+function renderBookmarkPicker(video, list, controls, inLibrary) {
+ const choice = bookmarkChoice(video);
+ const ordered = C.bookmarkSelection(video, video.loops.map(loop => loop.id));
+ const scrollTop = list.scrollTop;
+ list.innerHTML = ordered.length ? ordered.map(loop => `
+  <div class="bookmark-row">
+    <button class="saved-loop bookmark-choice" data-bookmark-choice="${esc(loop.id)}"
+            data-owner="${video.id}" aria-pressed="${choice.ids.has(loop.id)}">
+      <span class="bookmark-check" aria-hidden="true">${icon('check')}</span>
+      <span class="bookmark-caption"><strong>${esc(loop.name)}</strong><br>${C.fmt(loop.start)} – ${C.fmt(loop.end)}</span>
+    </button>
+    <button class="bookmark-edit-button" data-owner="${video.id}" data-edit-bookmark="${esc(loop.id)}"
+            aria-label="${esc(loop.name)} 수정">${icon('edit')} 수정</button>
+  </div>`).join('') : '<p class="empty-bookmarks">이 영상에 저장한 구간이 없어요.</p>';
+ list.scrollTop = scrollTop;
+
+ if (!ordered.length) {
+  controls.innerHTML = '';
+  return;
+ }
+ controls.innerHTML = `<div class="sequence-controls">
+  <p class="sequence-order"></p>
+  <label class="sequence-count">목록 반복 횟수
+   <select data-sequence-count data-owner="${video.id}">
+    <option value="0">무한</option>
+    ${[1,2,3,5,10].map(n=>`<option value="${n}">${n}회</option>`).join('')}
+    <option value="custom">직접 입력</option>
+   </select>
+  </label>
+  <label class="sequence-custom hidden">횟수 <input type="number" data-custom-count
+    data-owner="${video.id}" min="1" max="999" inputmode="numeric" value="${choice.count ?? 1}"></label>
+  <button class="button primary full" data-repeat-bookmarks="${video.id}"></button>
+ </div>`;
+ const select = controls.querySelector('[data-sequence-count]');
+ select.value = choice.count === null ? '0' : [1,2,3,5,10].includes(choice.count) ? String(choice.count) : 'custom';
+ controls.querySelector('.sequence-custom').classList.toggle('hidden', select.value !== 'custom');
+ updateBookmarkControls(video, controls, inLibrary);
+}
+
+function updateBookmarkControls(video, controls, inLibrary) {
+ const button = controls.querySelector('[data-repeat-bookmarks]');
+ if (!button) return;
+ const choice = bookmarkChoice(video);
+ const selected = C.bookmarkSelection(video, [...choice.ids]);
+ controls.querySelector('.sequence-order').textContent = selected.length
+  ? selected.map(loop => loop.name).join(' → ') : '반복할 구간을 선택하세요';
+ button.disabled = !selected.length || starting || (choice.count !== null &&
+  (!Number.isInteger(choice.count) || choice.count < 1 || choice.count > 999));
+ button.textContent = inLibrary ? '유튜브에서 열기' : selected.length === 1
+  ? selected[0].name + ' 반복' : selected.length ? `선택한 ${selected.length}구간 반복` : '선택한 구간 반복';
+}
+
+function setBookmarkView(visible) {
+ document.body.classList.toggle('bookmark-view', visible);
+ if (visible) $('#savedLoopList').scrollTop = 0;
+}
+
+function openBookmarks() {
+ if (!current || !editorOpen) return;
+ if (sourceChanged) return toast('현재 유튜브 영상에서 공유 → Loopnote v4로 열어 주세요.');
+ setExpanded(true);
+ setBookmarkView(true);
+}
+
+function editTimes() {
+ setBookmarkView(false);
+ $('.editor-layout').scrollTop = 0;
+}
+
+async function repeatBookmarks(videoId, inLibrary) {
+ const video = getVideo(videoId);
+ if (!video || starting || (inLibrary ? detailId !== videoId : current !== video || sourceChanged)) return;
+ const choice = bookmarkChoice(video);
+ const loops = C.bookmarkSelection(video, [...choice.ids]);
+ if (!loops.length) return;
+ const count = choice.count;
+ for (const loop of loops) {
+  const error = C.validate({ ...loop, count }, inLibrary ? 0 : loadedDuration);
+  if (error) return toast(error);
+ }
+
+ const generation = editorGeneration;
+ const epoch = ++remoteEpoch;
+ starting = true;
+ const controls = inLibrary ? $('#detailSequenceControls') : $('#overlaySequenceControls');
+ updateBookmarkControls(video, controls, inLibrary);
+ try {
+  const previousIds = video.repeatIds;
+  const previousCount = video.repeatCount;
+  video.repeatIds = loops.map(loop => loop.id);
+  video.repeatCount = count;
+  if (!await persist(video.id)) {
+   video.repeatIds = previousIds;
+   video.repeatCount = previousCount;
+   return;
+  }
+  if (generation !== editorGeneration || epoch !== remoteEpoch ||
+      (inLibrary ? detailId !== videoId : current !== video)) return;
+  if (inLibrary) {
+   if (!nativeAvailable) return toast('Android 앱에서 유튜브를 열어 주세요.');
+   showActions('유튜브에서 공유 → Loopnote v4로 연 뒤 북마크를 누르세요.', [
+    {label:'유튜브 열기', run:()=>native('openYoutube',{url:'https://www.youtube.com/watch?v='+videoId})}
+   ]);
+   return;
+  }
+  activeSequence = { videoId, loops, count };
+  const snapshot = await remoteRequest('mediaStartSequence', {
+   ranges: loops.map(loop => ({ startMs: loop.start * 100, endMs: loop.end * 100 })),
+   count: count ?? 0
+  });
+  if (generation !== editorGeneration || epoch !== remoteEpoch) return;
+  applyRemote(snapshot);
+  setBookmarkView(false);
+  setExpanded(false);
+ } catch (error) {
+  if (generation === editorGeneration && epoch === remoteEpoch) {
+   activeSequence = null;
+   engine.stop();
+   remoteSnapshot = null;
+   playbackMessage = error.message;
+   updateSourceError(error.message);
+   toast(error.message);
+  }
+ } finally {
+  starting = false;
+  if (controls.isConnected) updateBookmarkControls(video, controls, inLibrary);
+  if (editorOpen) renderSettings();
+ }
+}
 function equalLoop(a,b){return !!a&&a.name===b.name&&a.start===b.start&&a.end===b.end&&a.count===b.count;}
 function renderSettings(){
  document.body.classList.toggle('is-looping',engine.active);
@@ -81,75 +268,359 @@ function renderSettings(){
  $('#countLabel').textContent=countText(draft.count);$('#infiniteButton').classList.toggle('selected',draft.count===null);$('#infiniteButton').setAttribute('aria-pressed',draft.count===null);$('#countInput').disabled=draft.count===null;
  const original=current.loops.find(l=>l.id===selectedId),same=equalLoop(original,draft);
  $('#saveButton').innerHTML=icon(same?'check':'book')+(same?'저장됨':selectedId?'수정 저장':'저장');$('#saveButton').disabled=same||!!error||explicitSaving||!storageReady;$('#saveAsButton').classList.toggle('hidden',!selectedId);$('#saveAsButton').disabled=!!error||explicitSaving||!storageReady;
- $('#startButton span').textContent=engine.active?'반복 끄기':'반복 시작';$('#startButton use').setAttribute('href',engine.active?'#i-loop':'#i-play');updateMini();
+ $('#startButton span').textContent=engine.active?'반복 끄기':'반복 시작';$('#startButton use').setAttribute('href',engine.active?'#i-loop':'#i-play');const running = engine.active && activeSequence?.videoId === current.id;
+ const range = running && activeSequence.loops[remoteSnapshot?.rangeIndex ?? 0];
+ $('#sequenceCompactStatus').textContent = sourceChanged ? '현재 영상을 다시 공유해 주세요'
+  : playbackMessage || remoteSnapshot?.error || (range && remoteSnapshot.confirmed
+   ? `${range.name} · ${activeSequence.count === null ? remoteSnapshot.completed+'회 완료' : (remoteSnapshot.completed+1)+'/'+activeSequence.count+'회'}`
+   : engine.active ? remoteSnapshot?.confirmed ? '반복 중' : '구간 이동 중'
+   : remoteSnapshot?.completed ? `${remoteSnapshot.completed}회 완료` : '');
+ updateMini();
 }
-function changed(){remoteEpoch++;if(engine.active){engine.stop();native('mediaStop');$('#playerStatus').textContent='설정을 바꿨어요. 반복 시작을 다시 눌러 적용하세요.';}captureDraft();renderSettings();}
+function changed(){
+ if(engine.active || starting){
+  stopPlayback();
+  playbackMessage='설정을 바꿨어요. 반복을 다시 시작해 주세요.';
+ }
+ captureDraft();
+ renderSettings();
+}
 async function saveLoop(asNew=false){if(explicitSaving)return;const error=C.validate(draft,loadedDuration);if(error)return toast(error);const previous=JSON.stringify(current),oldSelected=selectedId,oldDraft={...draft};explicitSaving=true;$('.settings-side').inert=true;const loops=current.loops;let target=asNew?null:loops.find(l=>l.id===selectedId);if(!target){target={id:uid()};loops.push(target);}Object.assign(target,{name:draft.name.trim()||`구간 ${loops.length}`,start:draft.start,end:draft.end,count:draft.count,updated:Date.now()});selectedId=target.id;draft={...target};current.lastId=target.id;current.draftId=target.id;current.draft={...draft};current.updated=Date.now();const saved=await persist();explicitSaving=false;$('.settings-side').inert=false;if(!saved){Object.assign(current,JSON.parse(previous));selectedId=oldSelected;draft=oldDraft;syncForm();return;}syncForm();renderHome();if(detailId===current.id)showDetail(detailId);toast('저장했어요.');}
 function closeEditor(){if(!editorOpen||explicitSaving)return;editorGeneration++;const pip=document.body.classList.contains('native-pip'),saved=captureDraft();stopPlayback();destroyPlayer();editorOpen=false;mini=false;document.body.classList.remove('no-scroll','mini-mode');$('#editorOverlay').classList.add('hidden');$('#miniPlayer').classList.add('hidden');if(detailId)showDetail(detailId);renderHome();if(lastFocus?.isConnected)lastFocus.focus();if(pip||sharePopup)saved.then(()=>native(pip?'closeMini':'closePopup'));}
-let remoteSnapshot=null,remoteBusy=false,starting=false,remoteEpoch=0;
-function stopPlayback(){remoteEpoch++;engine.stop();playing=false;if(nativeAvailable)native('mediaStop');}
+let remoteSnapshot=null,remoteBusy=false,starting=false,remoteEpoch=0,playbackMessage='';
+function stopPlayback(){
+ remoteEpoch++;
+ activeSequence=null;
+ remoteSnapshot=null;
+ playbackMessage='';
+ engine.stop();
+ playing=false;
+ return nativeAvailable ? native('mediaStop') : Promise.resolve(true);
+}
 function destroyPlayer(){player=null;playerReady=false;remoteSnapshot=null;}
 async function remoteRequest(action,extra={},userAction=true){
  if(!nativeAvailable)throw Error('유튜브 원격 제어는 Android 앱에서 사용할 수 있어요.');
  const result=await native(action,{videoId:current.id,...extra});
  if(result===null){const message=nativeError||'유튜브 연결을 확인해 주세요.';throw Error(message);}return result;
 }
-function applyRemote(snapshot){remoteSnapshot=snapshot;playerReady=true;playing=snapshot.playing;engine.active=snapshot.active;loadedDuration=snapshot.durationMs/1000;$('#livePosition').textContent=C.fmt(Math.round(snapshot.positionMs/100));$('#playerStatus').textContent=snapshot.error||(snapshot.active&&!snapshot.confirmed?'유튜브 이동 응답 확인 중':snapshot.active&&!snapshot.playing?'유튜브 일시정지 · 반복 대기':snapshot.active?`유튜브 반복 중 · ${snapshot.completed}회 완료`:snapshot.completed>0?`${snapshot.completed}회 완료`:'준비됨');renderSettings();}
+function applyRemote(snapshot){remoteSnapshot=snapshot;playbackMessage='';playerReady=true;playing=snapshot.playing;engine.active=snapshot.active;loadedDuration=snapshot.durationMs/1000;$('#livePosition').textContent=C.fmt(Math.round(snapshot.positionMs/100));$('#playerStatus').textContent=snapshot.error||(snapshot.active&&!snapshot.confirmed?'유튜브 이동 응답 확인 중':snapshot.active&&!snapshot.playing?'유튜브 일시정지 · 반복 대기':snapshot.active?`유튜브 반복 중 · ${snapshot.completed}회 완료`:snapshot.completed>0?`${snapshot.completed}회 완료`:'준비됨');renderSettings();}
 async function startLoop(){
- if(starting)return;const generation=editorGeneration;starting=true;remoteEpoch++;
- if(engine.active){await native('mediaStop');engine.stop();$('#playerStatus').textContent='반복을 껐어요. 유튜브는 계속 재생돼요.';starting=false;renderSettings();return;}
- const error=C.validate(draft);if(error){starting=false;renderSettings();return toast(error);}$('#startButton').disabled=true;$('#compactRepeatButton').disabled=true;
- try{const snapshot=await remoteRequest('mediaStart',{startMs:draft.start*100,endMs:draft.end*100,count:draft.count===null?0:draft.count});if(generation!==editorGeneration)return;applyRemote(snapshot);if(selectedId)current.lastId=selectedId;captureDraft();}catch(error){engine.stop();$('#playerStatus').textContent=error.message;toast(error.message);}finally{starting=false;renderSettings();}
+ if(starting)return;
+ if(sourceChanged)return toast('현재 유튜브 영상에서 공유 → Loopnote v4로 열어 주세요.');
+ const generation=editorGeneration;
+ const wasActive=engine.active;
+ const error=wasActive?'':C.validate(draft,loadedDuration);
+ if(error)return toast(error);
+ starting=true;
+ const request=wasActive?stopPlayback():null;
+ const epoch=++remoteEpoch;
+ const stillCurrent=()=>editorOpen&&generation===editorGeneration&&epoch===remoteEpoch;
+ renderSettings();
+ try {
+  if(wasActive){
+   const stopped=await request;
+   if(!stillCurrent())return;
+   if(stopped!==true)throw Error(stopped===false?'반복을 시작한 창에서 꺼 주세요.':nativeError);
+   playbackMessage='반복을 껐어요.';
+   $('#playerStatus').textContent=playbackMessage;
+   return;
+  }
+  const snapshot=await remoteRequest('mediaStart',{startMs:draft.start*100,endMs:draft.end*100,count:draft.count??0});
+  if(!stillCurrent())return;
+  activeSequence=null;
+  applyRemote(snapshot);
+  const recordLast=!!selectedId&&current.lastId!==selectedId;
+  if(recordLast)current.lastId=selectedId;
+  captureDraft(recordLast);
+ }catch(error){
+  if(!stillCurrent())return;
+  engine.stop();
+  remoteSnapshot=null;
+  playbackMessage=error.message;
+  updateSourceError(error.message);
+  $('#playerStatus').textContent=error.message;
+  toast(error.message);
+ }finally{
+  starting=false;
+  if(editorOpen)renderSettings();
+ }
 }
 async function previewVideo(){try{applyRemote(await remoteRequest('mediaSnapshot'));}catch(error){$('#playerStatus').textContent=error.message;toast(error.message);}}
 async function captureBoth(){
  const owner=current,generation=editorGeneration;$('#captureBothButton').disabled=true;
  try{const snapshot=await remoteRequest('mediaSnapshot');if(current!==owner||generation!==editorGeneration)return;applyRemote(snapshot);draft=C.atCurrentTime(draft,snapshot.positionMs/1000);changed();syncForm();}catch(error){$('#playerStatus').textContent=error.message;toast(error.message);}finally{$('#captureBothButton').disabled=false;}
 }
-setInterval(async()=>{if(!editorOpen||!nativeAvailable||remoteBusy||starting)return;remoteBusy=true;const id=current.id,epoch=remoteEpoch;try{const snapshot=await remoteRequest('mediaSnapshot',{},false);if(editorOpen&&current.id===id&&epoch===remoteEpoch&&!starting)applyRemote(snapshot);}catch(error){if(editorOpen&&current.id===id&&epoch===remoteEpoch&&!starting){engine.stop();$('#playerStatus').textContent=error.message;renderSettings();}}finally{remoteBusy=false;}},500);
+function updateSourceError(message) {
+ if (!floatingPanel || !/현재 영상이 달라요|영상이 바뀌어|세션이 바뀌어|현재 영상에서 공유/.test(message)) return;
+ sourceChanged = true;
+ activeSequence = null;
+ if (editingBookmark && !editingBookmark.inLibrary && !explicitSaving) {
+  $('#actionDialog').close();
+  closeBookmarkEdit();
+ }
+ setExpanded(false);
+ $('#savedLoopList').replaceChildren();
+ $('#overlaySequenceControls').replaceChildren();
+}
+
+setInterval(async()=>{
+ if(!editorOpen||!nativeAvailable||remoteBusy||starting||sourceChanged)return;
+ remoteBusy=true;
+ const id=current.id,epoch=remoteEpoch;
+ const stillCurrent=()=>editorOpen&&current.id===id&&epoch===remoteEpoch&&!starting;
+ try {
+  const snapshot=await remoteRequest('mediaSnapshot');
+  if(stillCurrent()){
+   updateSourceError(snapshot.error);
+   applyRemote(snapshot);
+  }
+ }catch(error){
+  if(stillCurrent()){
+   engine.stop();
+   remoteSnapshot=null;
+   playbackMessage=error.message;
+   updateSourceError(error.message);
+   $('#playerStatus').textContent=error.message;
+   renderSettings();
+  }
+ }finally{remoteBusy=false;}
+},500);
 function updateMini(){if(!draft)return;$('#miniTitle').textContent=draft.name||current.title;$('#miniInfo').textContent=`${C.fmt(draft.start)}–${C.fmt(draft.end)} · ${countText(draft.count)}`;}
 async function minimize(){return minimizeFloatingPanel();}
 function restore(){mini=false;document.body.classList.remove('mini-mode');$('#miniPlayer').classList.add('hidden');}
 async function minimizeFloatingPanel(){await captureDraft();if(floatingPanel)await native('collapsePanel');else await native('showBubble');}
-async function closeFloatingPanel(){await captureDraft();stopPlayback();await native('closeOverlay');}
-async function retireFloatingPanel(){await captureDraft();stopPlayback();await native('retirePanel');}
+async function closeFloatingPanel(){stopPlayback();await captureDraft();await native('closeOverlay');}
+async function retireFloatingPanel(){stopPlayback();await captureDraft();await native('retirePanel');}
 window.minimizeFloatingPanel=minimizeFloatingPanel;window.closeFloatingPanel=closeFloatingPanel;window.retireFloatingPanel=retireFloatingPanel;
 window.onNativePip=active=>{mini=active;document.body.classList.toggle('native-pip',active);if(active){document.body.classList.add('mini-mode');$('#miniPlayer').classList.add('hidden');document.body.classList.remove('no-scroll');}else{document.body.classList.remove('mini-mode');if(editorOpen)document.body.classList.add('no-scroll');}};
 window.onNativeStop=()=>{engine.stop();$('#playerStatus').textContent='유튜브에서 영상을 재생한 뒤 다시 시도해 주세요.';if(draft)renderSettings();};
 window.onNativePause=()=>{};
 window.onNativeResume=async()=>{if(!nativeAvailable||!storageReady||editorOpen||explicitSaving)return;const generation=editorGeneration;await saveQueue;const stored=await native('load');if(editorOpen||generation!==editorGeneration)return;if(stored!==null){try{acceptLibrary(stored);renderHome();if(detailId)showDetail(detailId);}catch{toast('저장된 구간을 불러오지 못했어요.');}}};
-window.onNativeBack=()=>{if($('#actionDialog').open){$('#actionDialog').close();return true;}if($('#addDialog').open){$('#addDialog').close();return true;}if(editorOpen){closeEditor();return true;}if(detailId){home();return true;}return false;};
-function setExpanded(expanded){document.body.classList.toggle('expanded',expanded);if(draft){writeDigits('start',draft.start);writeDigits('end',draft.end);}$('#expandButton').setAttribute('aria-expanded',expanded);$('#expandButton').textContent=expanded?'⌄':'⌃';if(floatingPanel)native('panelExpanded',{expanded});}
-window.setPanelExpanded=expanded=>{document.body.classList.toggle('expanded',expanded);if(draft){writeDigits('start',draft.start);writeDigits('end',draft.end);}};
+function backFromDialog(){
+ if($('#actionDialog').open){$('#actionDialog').close();return true;}
+ if(bookmarkEditDialog.open){closeBookmarkEdit();return true;}
+ if($('#addDialog').open){$('#addDialog').close();return true;}
+ return false;
+}
+window.onNativeBack=()=>{if(backFromDialog())return true;if(editorOpen){closeEditor();return true;}if(detailId){home();return true;}return false;};
+window.onFloatingBack=()=>{
+ if(backFromDialog())return;
+ if(document.body.classList.contains('bookmark-view'))setExpanded(false);
+ else minimizeFloatingPanel();
+};
+function setExpanded(expanded){if(!expanded)setBookmarkView(false);document.body.classList.toggle('expanded',expanded);if(draft){writeDigits('start',draft.start);writeDigits('end',draft.end);}$('#expandButton').setAttribute('aria-expanded',expanded);$('#expandButton').textContent=expanded?'⌄':'⌃';if(floatingPanel)native('panelExpanded',{expanded});}
+window.setPanelExpanded=expanded=>{if(!expanded)setBookmarkView(false);document.body.classList.toggle('expanded',expanded);if(draft){writeDigits('start',draft.start);writeDigits('end',draft.end);}};
 async function receiveLink(value,openSettings=true){
  const generation=++linkGeneration;const parsed=C.parseLink(value);if(!parsed){$('#urlError').textContent='YouTube 링크를 확인해 주세요.';toast('YouTube 링크를 확인해 주세요.');return false;}
  await saveQueue;if(generation!==linkGeneration)return false;if(editorOpen)await captureDraft();await saveQueue;if(generation!==linkGeneration)return false;
  const stored=nativeAvailable?await native('load'):(localStorage.getItem('loopnote.v1')||'[]');if(generation!==linkGeneration)return false;if(stored===null)return toast(nativeError);acceptLibrary(stored);editorOpen=false;current=null;
- $('#addDialog').close();let v=getVideo(parsed.id);if(!v){v={id:parsed.id,title:'',loops:[],lastId:null,draft:null,updated:Date.now()};videos.push(v);persist(v.id);}
+ $('#addDialog').close();$('#actionDialog').close();closeBookmarkEdit();bookmarkChoices.delete(parsed.id);let v=getVideo(parsed.id);if(!v){v={id:parsed.id,title:'',loops:[],lastId:null,draft:null,updated:Date.now()};videos.push(v);persist(v.id);}
  if(openSettings){setExpanded(false);detailId=parsed.id;openEditor(parsed.id,null,false,false,parsed.ticks||600);}else home();$('#shareLoading').classList.add('hidden');return true;
 }
 window.receiveYouTubeLink=receiveLink;
-window.receiveFloatingYouTubeLink=value=>receiveLink(value,true);
+window.receiveFloatingYouTubeLink=async value=>{
+ remoteEpoch++;
+ sourceChanged=true;
+ const loading=receiveLink(value,true);
+ const generation=linkGeneration;
+ const opened=await loading;
+ if(opened&&generation===linkGeneration){
+  sourceChanged=false;
+  renderSettings();
+ }
+ return opened;
+};
 function showActions(title,actions){const d=$('#actionDialog');d.innerHTML=`<div class="dialog-head"><h2>${esc(title)}</h2><button class="icon-button" data-action="closeActions" aria-label="닫기">${icon('close')}</button></div>`;for(const action of actions){const b=document.createElement('button');b.className='dialog-action'+(action.danger?' danger':'');b.textContent=action.label;b.onclick=()=>{d.close();action.run();};d.appendChild(b);}d.showModal();}
 function askText(title,value,onSave){const d=$('#actionDialog');d.innerHTML=`<form id="renameForm"><div class="dialog-head"><h2>${esc(title)}</h2><button type="button" class="icon-button" data-action="closeActions" aria-label="닫기">${icon('close')}</button></div><input id="renameInput" maxlength="160" style="width:100%;padding:13px;margin:18px 0" value="${esc(value)}" required><button class="button primary full" type="submit">저장</button></form>`;$('#renameForm').onsubmit=e=>{e.preventDefault();const text=$('#renameInput').value.trim();if(!text)return;d.close();onSave(text);};d.showModal();$('#renameInput').focus();}
 async function selectBookmark(videoId,id){if(!await receiveLink('https://youtu.be/'+videoId,true))return;const video=getVideo(videoId);if(!video?.loops.some(l=>l.id===id))return toast('이 영상의 북마크를 다시 확인해 주세요.');openEditor(videoId,id);setExpanded(true);}
 function refreshBookmarks(videoId){renderHome();if(editorOpen&&current?.id===videoId)renderPresets();if(detailId===videoId)showDetail(videoId);}
+
+let editingBookmark = null;
+const bookmarkEditDialog = $('#bookmarkEditDialog');
+const bookmarkEditForm = $('#bookmarkEditForm');
+
+function openBookmarkEdit(videoId, id, inLibrary) {
+ if (explicitSaving || starting) return;
+ if (inLibrary ? detailId !== videoId : !editorOpen || current?.id !== videoId || sourceChanged) return;
+ const loop = getVideo(videoId)?.loops.find(item => item.id === id);
+ if (!loop) return;
+ editingBookmark = { videoId, id, inLibrary };
+ $('#editBookmarkName').value = loop.name;
+ renderDigits($('#editStartDigits'), loop.start, true);
+ renderDigits($('#editEndDigits'), loop.end, true);
+ $('#editBookmarkCount').value = loop.count ?? 5;
+ $('#editBookmarkInfinite').checked = loop.count === null;
+ $('#editBookmarkCount').disabled = loop.count === null;
+ $('#editBookmarkError').textContent = '';
+ bookmarkEditDialog.showModal();
+}
+
+function closeBookmarkEdit() {
+ if (explicitSaving) return;
+ bookmarkEditDialog.close();
+ editingBookmark = null;
+}
+
+function adjustBookmarkTime(command) {
+ const [field, delta] = command.split(':');
+ const group = field === 'start' ? $('#editStartDigits') : $('#editEndDigits');
+ const value = readDigitValue(group);
+ if (value === null) return;
+ renderDigits(group, Math.max(0, value + Number(delta)), true);
+ $('#editBookmarkError').textContent = '';
+}
+
+function setBookmarkEditBusy(busy) {
+ explicitSaving = busy;
+ bookmarkEditForm.inert = busy;
+}
+
+async function saveBookmarkEdit(event) {
+ event.preventDefault();
+ const editing = editingBookmark;
+ if (!editing || explicitSaving) return;
+ const video = getVideo(editing.videoId);
+ const index = video?.loops.findIndex(loop => loop.id === editing.id) ?? -1;
+ if (index === -1 || (!editing.inLibrary && sourceChanged)) {
+  $('#editBookmarkError').textContent = '이 영상의 북마크를 다시 열어 주세요.';
+  return;
+ }
+ const original = video.loops[index];
+ const updated = {
+  ...original,
+  name: $('#editBookmarkName').value.trim() || original.name,
+  start: readDigitValue($('#editStartDigits')),
+  end: readDigitValue($('#editEndDigits')),
+  count: $('#editBookmarkInfinite').checked ? null : Number($('#editBookmarkCount').value),
+ };
+ const error = C.validate(updated, current === video && !sourceChanged ? loadedDuration : 0);
+ if (error) {
+  $('#editBookmarkError').textContent = error;
+  return;
+ }
+ if (equalLoop(original, updated)) return closeBookmarkEdit();
+
+ const previous = { updated: video.updated, draft: video.draft };
+ updated.updated = Date.now();
+ video.loops[index] = updated;
+ video.updated = updated.updated;
+ if (video.draftId === updated.id) video.draft = { ...updated };
+ setBookmarkEditBusy(true);
+ const saved = await persist(video.id);
+ setBookmarkEditBusy(false);
+ if (!saved) {
+  video.loops[index] = original;
+  Object.assign(video, previous);
+  $('#editBookmarkError').textContent = nativeError || '변경을 저장하지 못했어요. 다시 시도해 주세요.';
+  return;
+ }
+
+ if (editorOpen && current === video) {
+  const runningBookmark = activeSequence?.videoId === video.id
+   && activeSequence.loops.some(loop => loop.id === updated.id);
+  if (runningBookmark || (selectedId === updated.id && !activeSequence && engine.active)) stopPlayback();
+  if (selectedId === updated.id) {
+   draft = { ...updated };
+   syncForm();
+  } else renderSettings();
+ }
+ closeBookmarkEdit();
+ refreshBookmarks(video.id);
+ toast('북마크를 수정했어요.');
+}
+
+function confirmBookmarkDelete() {
+ const editing = editingBookmark;
+ const loop = editing && getVideo(editing.videoId)?.loops.find(item => item.id === editing.id);
+ if (!loop || explicitSaving) return;
+ showActions(`‘${loop.name}’ 북마크를 삭제할까요?`, [
+  { label: '취소', run: () => {} },
+  { label: '삭제', danger: true, run: () => {
+   closeBookmarkEdit();
+   deleteBookmark(editing.videoId, editing.id);
+  } },
+ ]);
+}
+
+bookmarkEditForm.addEventListener('submit',saveBookmarkEdit);
+bookmarkEditForm.addEventListener('input',event=>{
+ if(event.target.classList.contains('digit-input'))return;
+ $('#editBookmarkError').textContent='';
+ if(event.target.id==='editBookmarkInfinite') {
+  $('#editBookmarkCount').disabled=event.target.checked;
+ }
+});
+bookmarkEditDialog.addEventListener('cancel',event=>{
+ event.preventDefault();
+ closeBookmarkEdit();
+});
+
 async function deleteBookmark(videoId,id){
  if(explicitSaving)return;const video=getVideo(videoId),index=video?.loops.findIndex(l=>l.id===id);if(index===undefined||index<0)return;
- const previous=JSON.stringify(video),removed={...video.loops[index]};explicitSaving=true;$('.settings-side').inert=true;video.loops.splice(index,1);if(video.lastId===id)video.lastId=null;if(video.draftId===id)video.draftId=null;
+ const previous=JSON.stringify(video),removed={...video.loops[index]};
+ const selected=bookmarkChoice(video).ids.has(id),savedSelection=video.repeatIds?.includes(id);
+ explicitSaving=true;$('.settings-side').inert=true;video.loops.splice(index,1);video.repeatIds=(video.repeatIds||[]).filter(key=>key!==id);if(video.lastId===id)video.lastId=null;if(video.draftId===id)video.draftId=null;
+ if(activeSequence?.videoId===videoId&&activeSequence.loops.some(loop=>loop.id===id))stopPlayback();
  if(current?.id===videoId&&selectedId===id){selectedId=null;stopPlayback();}
  video.updated=Date.now();const ok=await persist(videoId);explicitSaving=false;$('.settings-side').inert=false;if(!ok){Object.assign(video,JSON.parse(previous));if(current?.id===videoId)selectedId=video.draftId;return refreshBookmarks(videoId);}
- undoEntry={videoId,loop:removed,index};refreshBookmarks(videoId);if(editorOpen)renderSettings();toast('북마크를 삭제했어요.',true);
+ bookmarkChoice(video).ids.delete(id);undoEntry={videoId,loop:removed,index,selected,savedSelection};refreshBookmarks(videoId);if(editorOpen)renderSettings();toast('북마크를 삭제했어요.',true);
 }
 async function undoDelete(){
  const entry=undoEntry;if(!entry||explicitSaving)return;const video=getVideo(entry.videoId);if(!video||video.loops.some(l=>l.id===entry.loop.id))return;
- explicitSaving=true;$('.settings-side').inert=true;video.loops.splice(Math.min(entry.index,video.loops.length),0,{...entry.loop});video.updated=Date.now();const ok=await persist(video.id);explicitSaving=false;$('.settings-side').inert=false;if(!ok)video.loops=video.loops.filter(l=>l.id!==entry.loop.id);else undoEntry=null;refreshBookmarks(video.id);if(ok)toast('삭제를 취소했어요.');
+ const previousRepeatIds=video.repeatIds;
+ explicitSaving=true;$('.settings-side').inert=true;video.loops.splice(Math.min(entry.index,video.loops.length),0,{...entry.loop});
+ if(entry.savedSelection)video.repeatIds=[...new Set([...(video.repeatIds||[]),entry.loop.id])];
+ video.updated=Date.now();const ok=await persist(video.id);explicitSaving=false;$('.settings-side').inert=false;
+ if(!ok){video.loops=video.loops.filter(l=>l.id!==entry.loop.id);video.repeatIds=previousRepeatIds;}
+ else{if(entry.selected)bookmarkChoice(video).ids.add(entry.loop.id);undoEntry=null;}
+ refreshBookmarks(video.id);if(ok)toast('삭제를 취소했어요.');
 }
 function loopMenu(videoId,id){const video=getVideo(videoId),loop=video?.loops.find(l=>l.id===id);if(!loop)return;showActions(loop.name,[{label:'수정',run:()=>selectBookmark(videoId,id)},{label:'삭제',danger:true,run:()=>deleteBookmark(videoId,id)}]);}
-const actions={undoDelete,home,openSetup:()=>native('openSetup'),showBubble:()=>native('showBubble'),add:()=>{$('#urlError').textContent='';$('#addDialog').showModal();$('#urlInput').focus();},closeAdd:()=>$('#addDialog').close(),closeActions:()=>$('#actionDialog').close(),closeEditor,newLoop:()=>{captureDraft();stopPlayback();selectedId=null;draft=newDraft();syncForm();},detailNew:async()=>{const id=detailId;if(await receiveLink('https://youtu.be/'+id,true)){openEditor(id,null,false,true);setExpanded(true);}},startLoop,previewVideo,captureBoth,saveLoop:()=>saveLoop(),saveAs:()=>saveLoop(true),toggleExpanded:()=>setExpanded(!document.body.classList.contains('expanded')),infinite:()=>{draft.count=draft.count===null?finiteCount:null;changed();},finite:()=>{draft.count=finiteCount;changed();},countMinus:()=>{finiteCount=Math.max(1,finiteCount-1);draft.count=finiteCount;$('#countInput').value=finiteCount;changed();},countPlus:()=>{finiteCount=Math.min(999,finiteCount+1);draft.count=finiteCount;$('#countInput').value=finiteCount;changed();},captureStart:()=>capturePoint('start'),captureEnd:()=>capturePoint('end'),minimize,restore,closeMini:closeEditor,openYoutube:()=>{const url='https://www.youtube.com/watch?v='+current.id+'&t='+Math.floor(draft.start/10);if(nativeAvailable)native('openYoutube',{url});else window.open(url,'_blank','noopener');},renameVideo:()=>{const v=getVideo(detailId);askText('영상 이름',v.title,text=>{v.title=text;persist(v.id);showDetail(v.id);});},videoMenu:()=>{const v=getVideo(detailId);showActions('영상 관리',[{label:'영상 이름 변경',run:actions.renameVideo},{label:'영상과 저장 구간 모두 삭제',danger:true,run:()=>showActions('영상과 모든 구간을 삭제할까요?',[{label:'취소',run:()=>{}},{label:'모두 삭제',danger:true,run:()=>{if(current?.id===v.id&&editorOpen)closeEditor();videos=videos.filter(x=>x.id!==v.id);persist(v.id);home();toast('영상과 저장 구간을 삭제했어요.');}}])}]);}};
+const actions={openBookmarks,editTimes,undoDelete,home,openSetup:()=>native('openSetup'),showBubble:()=>native('showBubble'),add:()=>{$('#urlError').textContent='';$('#addDialog').showModal();$('#urlInput').focus();},closeAdd:()=>$('#addDialog').close(),closeActions:()=>$('#actionDialog').close(),closeEditor,newLoop:()=>{captureDraft();stopPlayback();selectedId=null;draft=newDraft();syncForm();},detailNew:async()=>{const id=detailId;if(await receiveLink('https://youtu.be/'+id,true)){openEditor(id,null,false,true);setExpanded(true);}},startLoop,previewVideo,captureBoth,saveLoop:()=>saveLoop(),saveAs:()=>saveLoop(true),toggleExpanded:()=>setExpanded(!document.body.classList.contains('expanded')),infinite:()=>{draft.count=draft.count===null?finiteCount:null;changed();},finite:()=>{draft.count=finiteCount;changed();},countMinus:()=>{finiteCount=Math.max(1,finiteCount-1);draft.count=finiteCount;$('#countInput').value=finiteCount;changed();},countPlus:()=>{finiteCount=Math.min(999,finiteCount+1);draft.count=finiteCount;$('#countInput').value=finiteCount;changed();},captureStart:()=>capturePoint('start'),captureEnd:()=>capturePoint('end'),minimize,restore,closeMini:closeEditor,openYoutube:()=>{const url='https://www.youtube.com/watch?v='+current.id+'&t='+Math.floor(draft.start/10);if(nativeAvailable)native('openYoutube',{url});else window.open(url,'_blank','noopener');},renameVideo:()=>{const v=getVideo(detailId);askText('영상 이름',v.title,text=>{v.title=text;persist(v.id);showDetail(v.id);});},videoMenu:()=>{const v=getVideo(detailId);showActions('영상 관리',[{label:'영상 이름 변경',run:actions.renameVideo},{label:'영상과 저장 구간 모두 삭제',danger:true,run:()=>showActions('영상과 모든 구간을 삭제할까요?',[{label:'취소',run:()=>{}},{label:'모두 삭제',danger:true,run:()=>{if(current?.id===v.id&&editorOpen)closeEditor();videos=videos.filter(x=>x.id!==v.id);persist(v.id);home();toast('영상과 저장 구간을 삭제했어요.');}}])}]);}};
 async function capturePoint(field){const owner=current,generation=editorGeneration;try{const snapshot=await remoteRequest('mediaSnapshot');if(current!==owner||generation!==editorGeneration)return;applyRemote(snapshot);draft[field]=Math.round(snapshot.positionMs/100);writeDigits(field,draft[field]);changed();}catch(error){toast(error.message);}}
 
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||explicitSaving)return;if(b.dataset.action){actions[b.dataset.action]?.();return;}if(b.dataset.preset)return selectBookmark(b.dataset.owner,b.dataset.preset);if(b.dataset.video)return showDetail(b.dataset.video);if(b.dataset.edit)return selectBookmark(b.dataset.owner,b.dataset.edit);if(b.dataset.play)return openEditor(detailId,b.dataset.play,true);if(b.dataset.menu)return loopMenu(b.dataset.owner,b.dataset.menu);if(b.dataset.nudge)nudge(b.dataset.nudge);});
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');
+ if(!b||explicitSaving)return;
+ if(b.dataset.editBookmark)return openBookmarkEdit(b.dataset.owner,b.dataset.editBookmark,!!b.closest('#detailView'));
+ if(b.dataset.editNudge)return adjustBookmarkTime(b.dataset.editNudge);
+ if(b.dataset.action==='closeBookmarkEdit')return closeBookmarkEdit();
+ if(b.dataset.action==='confirmBookmarkDelete')return confirmBookmarkDelete();
+ if (b.dataset.bookmarkChoice || b.dataset.repeatBookmarks) {
+ const inLibrary = !!b.closest('#detailView');
+ const id = b.dataset.owner || b.dataset.repeatBookmarks;
+ const video = getVideo(id);
+ if (!video || (inLibrary ? detailId !== id : current !== video)) return;
+ if (b.dataset.repeatBookmarks) return repeatBookmarks(id, inLibrary);
+ const choice = bookmarkChoice(video);
+ const key = b.dataset.bookmarkChoice;
+ if (!video.loops.some(loop => loop.id === key)) return;
+ if (choice.ids.has(key)) choice.ids.delete(key); else choice.ids.add(key);
+ b.setAttribute('aria-pressed', choice.ids.has(key));
+ updateBookmarkControls(video, $(inLibrary ? '#detailSequenceControls' : '#overlaySequenceControls'), inLibrary);
+ return;
+}if(b.dataset.action){actions[b.dataset.action]?.();return;}if(b.dataset.preset)return selectBookmark(b.dataset.owner,b.dataset.preset);if(b.dataset.video)return showDetail(b.dataset.video);if(b.dataset.edit)return selectBookmark(b.dataset.owner,b.dataset.edit);if(b.dataset.play)return openEditor(detailId,b.dataset.play,true);if(b.dataset.menu)return loopMenu(b.dataset.owner,b.dataset.menu);if(b.dataset.nudge)nudge(b.dataset.nudge);});
+document.addEventListener('change', event => {
+ const select = event.target.closest('[data-sequence-count]');
+ if (!select) return;
+ const video = getVideo(select.dataset.owner);
+ if (!video) return;
+ const controls = select.closest('.sequence-controls');
+ const custom = controls.querySelector('[data-custom-count]');
+ controls.querySelector('.sequence-custom').classList.toggle('hidden', select.value !== 'custom');
+ bookmarkChoice(video).count = select.value === 'custom' ? Number(custom.value) : Number(select.value) || null;
+ updateBookmarkControls(video, controls, !!controls.closest('#detailView'));
+});
+document.addEventListener('input', event => {
+ const input = event.target.closest('[data-custom-count]');
+ if (!input) return;
+ const video = getVideo(input.dataset.owner);
+ if (!video) return;
+ bookmarkChoice(video).count = Number(input.value);
+ const controls = input.closest('.sequence-controls');
+ updateBookmarkControls(video, controls, !!controls.closest('#detailView'));
+});
+
 function nudge(value){const [field,amount]=value.split(':');const input=$('#'+(field==='start'?'startTime':'endTime'));const parsed=C.parseTime(input.value);draft[field]=Math.max(0,(parsed===null?draft[field]||0:parsed)+Number(amount));writeDigits(field,draft[field]);changed();}
 let holdTimer,holdInterval,holdRepeating=false;
 document.addEventListener('pointerdown',e=>{const b=e.target.closest('[data-nudge]');if(!b)return;holdRepeating=false;holdTimer=setTimeout(()=>{holdRepeating=true;holdInterval=setInterval(()=>nudge(b.dataset.nudge),100);},450);});
@@ -161,9 +632,21 @@ for(const [id,field] of [['startTime','start'],['endTime','end']])$('#'+id).addE
 function enterDigits(input,text){
  const group=input.closest('.digit-editor'),inputs=[...group.querySelectorAll('input')],start=inputs.indexOf(input),digits=String(text).normalize('NFKC').replace(/[^0-9]/g,'');
  if(!digits){input.value='';readDigits(group);return;}
- let next=start;
- for(const digit of digits){if(next>=inputs.length)break;const target=inputs[next];if(Number(digit)>Number(target.dataset.max)){toast('초의 십의 자리는 0~5로 입력해 주세요.');target.value='';break;}target.value=digit;next++;}
- readDigits(group);const target=inputs[Math.min(next,inputs.length-1)];target.focus();target.select();
+ let next=start,invalid=false;
+ for(const digit of digits){
+  if(next>=inputs.length)break;
+  const target=inputs[next];
+  if(Number(digit)>Number(target.dataset.max)){invalid=true;break;}
+  target.value=digit;
+  next++;
+ }
+ readDigits(group);
+ if(invalid){
+  const message='분과 초의 십의 자리는 0~5로 입력해 주세요.';
+  if(group.hasAttribute('data-bookmark-time'))$('#editBookmarkError').textContent=message;
+  else toast(message);
+ }
+ const target=inputs[Math.min(next,inputs.length-1)];target.focus();target.select();
 }
 document.addEventListener('focusin',e=>{if(e.target.matches('.digit-input')){e.target.select();requestAnimationFrame(()=>{if(document.activeElement===e.target)e.target.select();});}});
 document.addEventListener('pointerup',e=>{if(e.target.matches('.digit-input'))requestAnimationFrame(()=>{if(document.activeElement===e.target)e.target.select();});});
@@ -179,10 +662,10 @@ document.addEventListener('keydown',e=>{
 });
 $('#countInput').addEventListener('input',e=>{finiteCount=Number(e.target.value);draft.count=finiteCount;changed();});
 $('#presetSelect').addEventListener('change',e=>{captureDraft();stopPlayback();selectedId=e.target.value||null;const l=current.loops.find(x=>x.id===selectedId);draft=l?{...l}:newDraft();if(l)current.lastId=l.id;captureDraft();syncForm();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&editorOpen&&!$('#actionDialog').open&&!$('#addDialog').open)closeEditor();if(e.key==='/'&&!editorOpen&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#searchInput').focus();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&editorOpen&&!$('dialog[open]'))closeEditor();if(e.key==='/'&&!editorOpen&&!$('dialog[open]')&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)){e.preventDefault();$('#searchInput').focus();}});
 document.addEventListener('error',event=>{if(event.target?.tagName==='IMG')event.target.style.visibility='hidden';},true);
-window.addEventListener('beforeunload',captureDraft);document.addEventListener('visibilitychange',()=>{if(document.hidden&&!nativeAvailable&&playerReady)player.pauseVideo();});
-for(const dialog of $$('dialog'))dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();}});
+window.addEventListener('beforeunload',()=>captureDraft());document.addEventListener('visibilitychange',()=>{if(document.hidden&&!nativeAvailable&&playerReady&&player)player.pauseVideo();});
+for(const dialog of $$('dialog'))dialog.addEventListener('click',e=>{if(e.target===dialog&&!explicitSaving){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom){if(dialog===bookmarkEditDialog)closeBookmarkEdit();else dialog.close();}}});
 async function initialize(){
  if(nativeAvailable)console.info('LOOPNOTE_DOM_READY:'+channelToken);
  try{

@@ -69,11 +69,11 @@ public class MainActivity extends Activity {
             IntentFilter filter=new IntentFilter(FloatingBubbleService.SESSION_CHANGED);
             if(Build.VERSION.SDK_INT>=33)registerReceiver(floatingReceiver,filter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(floatingReceiver,filter);
         }
-        getWindow().setStatusBarColor(Color.rgb(245,247,251));
-        getWindow().setNavigationBarColor(Color.rgb(246,247,250));
+        getWindow().setStatusBarColor(Color.rgb(241,248,255));
+        getWindow().setNavigationBarColor(Color.rgb(241,248,255));
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        web=new WebView(this);web.setBackgroundColor(Color.rgb(245,247,251));
+        web=new WebView(this);web.setBackgroundColor(Color.rgb(241,248,255));
         WebView.setWebContentsDebuggingEnabled(false);
         if(isSharePopup()){
             setContentView(createFloatingContent(),new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
@@ -117,8 +117,8 @@ public class MainActivity extends Activity {
     private View createFloatingContent(){
         FrameLayout container=new FrameLayout(this);floatingRoot=container;
         container.setMinimumWidth(dp(260));container.setMinimumHeight(dp(360));
-        GradientDrawable background=new GradientDrawable();background.setColor(Color.rgb(245,247,251));background.setCornerRadius(dp(18));container.setBackground(background);container.setClipToOutline(true);
-        LinearLayout bar=new LinearLayout(this);floatingBar=bar;bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(12),0,dp(4),0);bar.setBackgroundColor(Color.rgb(232,239,250));
+        GradientDrawable background=new GradientDrawable();background.setColor(Color.rgb(241,248,255));background.setCornerRadius(dp(18));container.setBackground(background);container.setClipToOutline(true);
+        LinearLayout bar=new LinearLayout(this);floatingBar=bar;bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(12),0,dp(4),0);bar.setBackgroundColor(Color.rgb(229,242,255));
         TextView title=new TextView(this);title.setText("⠿");title.setTextSize(12);title.setTextColor(Color.rgb(94,113,142));bar.addView(title,new LinearLayout.LayoutParams(0,dp(40),1));title.setGravity(Gravity.CENTER_VERTICAL);
         Button minimize=new Button(this);minimize.setText("—");minimize.setTextColor(Color.rgb(65,85,115));minimize.setTextSize(18);minimize.setContentDescription("아이콘으로 접기");minimize.setBackgroundColor(Color.TRANSPARENT);minimize.setMinWidth(0);minimize.setMinimumWidth(0);minimize.setPadding(0,0,0,0);bar.addView(minimize,new LinearLayout.LayoutParams(dp(42),dp(40)));
         minimize.setOnClickListener(view->{if(ready)js("window.minimizeFloatingPanel&&minimizeFloatingPanel()");else collapsePanel();});
@@ -177,9 +177,9 @@ public class MainActivity extends Activity {
                         case "mediaSnapshot":result=YouTubeRemote.get(MainActivity.this).snapshot(data.getString("videoId"),isSharedVideo(data.getString("videoId")));break;
                         case "mediaStart":
                             if(!android.provider.Settings.canDrawOverlays(MainActivity.this))throw new Exception("다른 앱 위에 표시를 먼저 허용해 주세요.");
-                            result=YouTubeRemote.get(MainActivity.this).start(data.getString("videoId"),isSharedVideo(data.getString("videoId")),data.getLong("startMs"),data.getLong("endMs"),data.optInt("count",0));
+                            result=YouTubeRemote.get(MainActivity.this).start(channelToken,data.getString("videoId"),isSharedVideo(data.getString("videoId")),data.getLong("startMs"),data.getLong("endMs"),data.getInt("count"));
                             if(!FloatingBubbleService.isRunning)startForegroundService(new Intent(MainActivity.this,FloatingBubbleService.class).setAction(FloatingBubbleService.ACTION_HIDE));break;
-                        case "mediaStop":YouTubeRemote.get(MainActivity.this).stop();break;
+                        case "mediaStop":result=YouTubeRemote.get(MainActivity.this).stopForOwner(channelToken);break;
                         case "playing":case "stopped":break;
                         case "openYoutube":openYouTube(data.optString("url"));break;
                         default:throw new IllegalArgumentException("알 수 없는 앱 요청이에요.");
@@ -197,7 +197,7 @@ public class MainActivity extends Activity {
     private String asset(String name)throws Exception{try(InputStream input=getAssets().open(name);ByteArrayOutputStream output=new ByteArrayOutputStream()){byte[] buffer=new byte[8192];int count;while((count=input.read(buffer))!=-1)output.write(buffer,0,count);return output.toString(StandardCharsets.UTF_8.name());}}
     private void js(String code){if(!destroyed&&web!=null)web.evaluateJavascript(code,null);}
     private boolean isYouTube(Uri uri){String host=uri.getHost();return "https".equals(uri.getScheme())&&("www.youtube.com".equals(host)||"youtube.com".equals(host)||"m.youtube.com".equals(host)||"music.youtube.com".equals(host)||"youtu.be".equals(host));}
-    private void openYouTube(String value){Uri uri=Uri.parse(value);if(!isYouTube(uri))return;try{startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception ignored){}}
+    private void openYouTube(String value){Uri uri=Uri.parse(value);if(!isYouTube(uri))return;try{startActivity(new Intent(Intent.ACTION_VIEW,uri).setPackage("com.google.android.youtube"));}catch(Exception ignored){android.widget.Toast.makeText(this,"유튜브 앱을 열 수 없어요.",android.widget.Toast.LENGTH_SHORT).show();}}
     private void handleIntent(Intent intent){if(intent==null)return;if(Intent.ACTION_SEND.equals(intent.getAction()))pendingLink=intent.getStringExtra(Intent.EXTRA_TEXT);if(ready)deliverPending();}
     private void deliverPending(){if(!ready||pendingLink==null)return;String value=pendingLink;pendingLink=null;String method=isSharePopup()?"receiveFloatingYouTubeLink":"receiveYouTubeLink";js("window."+method+"&&"+method+"("+JSONObject.quote(value)+")");}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);handleIntent(intent);if(isSharePopup())readFloatingSession();}
@@ -214,7 +214,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();if(!isInPictureInPictureMode()){wasPip=false;if(isSharePopup()){configurePopupWindow();readFloatingSession();bubbleCommand(FloatingBubbleService.ACTION_HIDE);}else if(ready)js("window.onNativeResume&&onNativeResume()");}}
     @Override protected void onPostResume(){super.onPostResume();if(isSharePopup()&&web!=null)getWindow().getDecorView().post(()->configurePopupWindow());}
     @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);if(isSharePopup()&&!isInPictureInPictureMode()){popupConfigured=false;configurePopupWindow();}}
-    private boolean isSharedVideo(String id){String link=getSharedPreferences("floating_session",MODE_PRIVATE).getString("link","");return isSharePopup()&&link.contains(id);}
+    private boolean isSharedVideo(String id){String link=getSharedPreferences("floating_session",MODE_PRIVATE).getString("link","");return isSharePopup()&&id.equals(FloatingBubbleService.sharedVideoId(link));}
     @Override public void onBackPressed(){if(web==null){super.onBackPressed();return;}web.evaluateJavascript("window.onNativeBack&&onNativeBack()",result->{if(!"true".equals(result)){if(isSharePopup())collapsePanel();else finish();}});}
     @Override protected void onDestroy(){destroyed=true;if(floatingReceiver!=null)unregisterReceiver(floatingReceiver);storageWorker.shutdown();if(bridgePort!=null){bridgePort.close();bridgePort=null;}if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
 }

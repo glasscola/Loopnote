@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 
 /** Real Android permission links plus a private-storage write/read check. */
 public final class SetupActivity extends Activity {
-    private final int background=Color.rgb(245,247,251),mint=Color.rgb(37,99,235),white=Color.rgb(24,36,59),muted=Color.rgb(107,123,147);
+    private final int background=Color.rgb(241,248,255),mint=Color.rgb(23,87,220),white=Color.rgb(24,36,59),muted=Color.rgb(107,123,147);
     private TextView overlayStatus,storageStatus;
     private Button start,retry;
     private boolean storageOk,checking;
@@ -58,7 +58,7 @@ public final class SetupActivity extends Activity {
     private void checkStorage(){if(checking)return;checking=true;retry.setEnabled(false);storageStatus.setText("저장 기능 점검 중…");worker.execute(()->{
         boolean success=false;String error="";SharedPreferences preferences=getSharedPreferences("MainActivity",MODE_PRIVATE);String key="setup_probe_"+UUID.randomUUID(),value=UUID.randomUUID().toString();
         try{success=preferences.edit().putString(key,value).commit()&&value.equals(preferences.getString(key,null));if(!success)error="쓰기 또는 읽기에 실패했어요.";}catch(Exception problem){error=problem.getMessage();}finally{try{preferences.edit().remove(key).commit();}catch(Exception ignored){}}
-        final boolean passed=success;final String detail=error;runOnUiThread(()->{if(isFinishing()||isDestroyed())return;checking=false;storageOk=passed;retry.setEnabled(true);storageStatus.setText(passed?"✓ 저장·읽기 확인 완료":"저장 점검 실패 · "+detail);storageStatus.setTextColor(passed?mint:Color.rgb(255,180,169));updateStart();});
+        final boolean passed=success;final String detail=error;runOnUiThread(()->{if(isFinishing()||isDestroyed())return;checking=false;storageOk=passed;retry.setEnabled(true);storageStatus.setText(passed?"✓ 저장·읽기 확인 완료":"저장 점검 실패 · "+detail);storageStatus.setTextColor(passed?mint:Color.rgb(166,41,58));updateStart();});
     });}
     private void openOverlaySettings(){try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception error){Toast.makeText(this,"기기 설정에서 ‘다른 앱 위에 표시’를 찾아주세요.",Toast.LENGTH_LONG).show();}}
     private void openAppSettings(){try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}catch(Exception error){Toast.makeText(this,"앱 설정을 열지 못했어요.",Toast.LENGTH_LONG).show();}}

@@ -1,4 +1,4 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f5f7fb"><title>구간 반복</title><link rel="stylesheet" href="app.css"></head><body>
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f1f8ff"><title>Loopnote v4</title><link rel="stylesheet" href="app.css"></head><body>
 <div id="shareLoading" class="hidden">불러오는 중…</div><svg class="symbols" aria-hidden="true"><defs>
 <symbol id="i-loop" viewBox="0 0 24 24"><path d="M4 9V5m0 0h4M4 5l3 3a7 7 0 0 1 11 2M20 15v4m0 0h-4m4 0-3-3a7 7 0 0 1-11-2"/></symbol>
 <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -12,11 +12,16 @@
 <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
 <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
 <symbol id="i-book" viewBox="0 0 24 24"><path d="M6 4h12v17l-6-4-6 4z"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="m13.5 6.5 4 4M5 19l4.5-1 10-10a2.8 2.8 0 0 0-4-4l-10 10L5 19Z"/></symbol>
 </defs></svg>
-<div class="app-shell"><main><header class="topbar"><button id="openSetup" class="icon-button hidden" data-action="openSetup" aria-label="표시 권한과 저장 설정">⚙</button><button id="enableBubble" class="icon-button hidden" data-action="showBubble" aria-label="작은 창 켜기"><svg><use href="#i-min"/></svg></button><button class="button primary" data-action="add">+ 링크 추가</button></header><section id="homeView" class="page"><input id="searchInput" class="hidden" aria-label="검색"><span id="sideCount" class="hidden"></span><span id="videoCount" class="hidden"></span><div id="videoGrid"></div></section><section id="detailView" class="page hidden"></section></main></div>
+<div class="app-shell"><main><header class="topbar"><h1>보관함</h1><button id="openSetup" class="icon-button hidden" data-action="openSetup" aria-label="표시 권한과 저장 설정">⚙</button><button id="enableBubble" class="icon-button hidden" data-action="showBubble" aria-label="작은 창 켜기"><svg><use href="#i-min"/></svg></button><button class="button primary" data-action="add">+ 링크 추가</button></header><section id="homeView" class="page"><input id="searchInput" class="hidden" aria-label="검색"><span id="sideCount" class="hidden"></span><span id="videoCount" class="hidden"></span><div id="videoGrid"></div></section><section id="detailView" class="page hidden"></section></main></div>
 <div id="editorOverlay" class="editor-overlay hidden"><div class="editor-layout" role="dialog" aria-modal="true" aria-label="구간 반복 설정">
 <section class="settings-side"><div class="editor-head"><button id="expandButton" class="icon-button" data-action="toggleExpanded" aria-label="설정 펼치기" aria-expanded="false">⌃</button><button class="icon-button" data-action="closeEditor" aria-label="뒤로"><svg><use href="#i-back"/></svg></button><button class="icon-button" data-action="minimize" aria-label="최소화"><svg><use href="#i-min"/></svg></button></div>
 <div class="time-grid"><div class="time-group"><label id="startTimeLabel" for="startDigit0">시작</label><input id="startTime" type="hidden"><div id="startDigits" class="digit-editor time-digits" role="group" aria-labelledby="startTimeLabel" data-field="start"></div><div class="nudge"><button data-nudge="start:-1">−0.1초</button><button data-nudge="start:1">+0.1초</button><button data-action="captureStart" aria-label="시작을 현재 위치로">지금 위치</button></div></div><div class="time-group"><label id="endTimeLabel" for="endDigit0">끝</label><input id="endTime" type="hidden"><div id="endDigits" class="digit-editor time-digits" role="group" aria-labelledby="endTimeLabel" data-field="end"></div><div class="nudge"><button data-nudge="end:-1">−0.1초</button><button data-nudge="end:1">+0.1초</button><button data-action="captureEnd" aria-label="끝을 현재 위치로">지금 위치</button></div></div><button id="compactRepeatButton" class="compact-repeat" data-action="startLoop" role="switch" aria-checked="false" aria-label="구간 반복 켜기"><span class="round-check" aria-hidden="true">✓</span><span>반복</span></button></div>
+<div class="bookmark-entry" id="bookmarkEntry">
+  <button class="text-button" data-action="openBookmarks" id="openBookmarks"><svg aria-hidden="true"><use href="#i-book"/></svg>북마크</button>
+  <span id="sequenceCompactStatus" role="status"></span>
+</div>
 <p id="timeError" class="error" role="status"></p><span id="durationLabel" class="hidden"></span>
 <div class="position-toolbar"><span id="livePosition">—</span><button id="captureBothButton" data-action="captureBoth">양쪽에 적용</button></div>
 <p id="playerStatus" class="remote-status" role="status"></p>
@@ -25,7 +30,28 @@
 <label class="bookmark-name-label" for="loopName">북마크 이름 <small>선택</small></label><input id="loopName" class="bookmark-name" maxlength="40" placeholder="예: 다시 듣고 싶은 후렴" autocomplete="off"><div class="main-actions"><button id="startButton" class="button primary" data-action="startLoop"><svg><use href="#i-play"/></svg><span>반복 시작</span></button><button id="saveButton" class="button secondary" data-action="saveLoop">저장</button></div><p id="storageStatus" class="storage-status" role="status"></p>
 </section>
 <div id="playerFrame" class="hidden"><div id="playerPlaceholder"></div></div>
-<section class="saved-section"><div class="setting-title"><label>저장한 구간</label><button class="text-button" data-action="newLoop">+ 새 구간</button></div><div class="preset-row hidden"><select id="presetSelect" aria-label="저장한 구간 선택"></select></div><div id="savedLoopList" class="saved-loop-list"></div><button id="saveAsButton" class="text-button hidden" data-action="saveAs">새 구간으로 저장</button></section>
+<section class="saved-section">
+<div class="setting-title bookmark-heading"><h2>이 영상의 북마크</h2><button class="text-button" data-action="editTimes">시간 설정</button></div><div class="preset-row hidden"><select id="presetSelect" aria-label="저장한 구간 선택"></select></div><div id="savedLoopList" class="saved-loop-list"></div><div id="overlaySequenceControls"></div><button id="saveAsButton" class="text-button hidden" data-action="saveAs">새 구간으로 저장</button></section>
 <span id="playerTitle" class="hidden"></span><span id="editorVideoLabel" class="hidden"></span></div></div>
 <div id="miniPlayer" class="mini-player hidden"><strong id="miniTitle"></strong><span id="miniInfo"></span><button data-action="restore">펼치기</button><button data-action="closeMini" aria-label="종료">×</button></div>
+<dialog id="bookmarkEditDialog" aria-labelledby="bookmarkEditTitle">
+ <form id="bookmarkEditForm" novalidate>
+  <div class="dialog-head"><h2 id="bookmarkEditTitle">북마크 수정</h2><button class="icon-button" type="button" data-action="closeBookmarkEdit" aria-label="닫기" autofocus><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <div class="bookmark-edit-body">
+   <label class="edit-field" for="editBookmarkName">이름</label>
+   <input id="editBookmarkName" maxlength="40" autocomplete="off" placeholder="북마크 이름">
+   <div class="edit-time-grid">
+    <div class="edit-time-group"><div class="edit-time-head"><span class="edit-field" id="editStartLabel">시작 시간</span><div class="edit-nudge"><button type="button" data-edit-nudge="start:-1" aria-label="시작 0.1초 앞당기기">−0.1</button><button type="button" data-edit-nudge="start:1" aria-label="시작 0.1초 늦추기">+0.1</button></div></div><div id="editStartDigits" class="digit-editor" role="group" aria-labelledby="editStartLabel" data-field="start" data-bookmark-time></div></div>
+    <div class="edit-time-group"><div class="edit-time-head"><span class="edit-field" id="editEndLabel">끝 시간</span><div class="edit-nudge"><button type="button" data-edit-nudge="end:-1" aria-label="끝 0.1초 앞당기기">−0.1</button><button type="button" data-edit-nudge="end:1" aria-label="끝 0.1초 늦추기">+0.1</button></div></div><div id="editEndDigits" class="digit-editor" role="group" aria-labelledby="editEndLabel" data-field="end" data-bookmark-time></div></div>
+   </div>
+   <div class="edit-count">
+    <label for="editBookmarkCount">단일 구간 반복 횟수</label>
+    <input id="editBookmarkCount" type="number" min="1" max="999" inputmode="numeric">
+    <label class="edit-infinite"><input id="editBookmarkInfinite" type="checkbox"> 무한</label>
+   </div>
+   <p class="error" id="editBookmarkError" role="alert"></p>
+  </div>
+  <div class="bookmark-edit-actions"><button class="button danger-button" type="button" data-action="confirmBookmarkDelete">삭제</button><button class="button primary" type="submit">변경 저장</button></div>
+ </form>
+</dialog>
 <dialog id="addDialog"><form id="addForm"><div class="dialog-head"><label>YouTube 링크</label><button type="button" data-action="closeAdd" class="icon-button" aria-label="닫기">×</button></div><input id="urlInput" type="url" placeholder="https://youtu.be/…" required autocomplete="off"><p id="urlError" class="error"></p><button type="submit" class="button primary full">열기</button></form></dialog><dialog id="actionDialog"></dialog><div id="toast" role="status" class="toast hidden"><span id="toastMessage"></span><button id="undoDelete" class="hidden" data-action="undoDelete">실행 취소</button></div><script src="core.js"></script><script src="app.js"></script></body></html>
