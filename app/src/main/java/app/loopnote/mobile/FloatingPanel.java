@@ -59,11 +59,11 @@ final class FloatingPanel {
         if(Build.VERSION.SDK_INT>=30)display=display.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,null);
         ui=new ContextThemeWrapper(display,android.R.style.Theme_Material_Light_NoActionBar);
         windows=(WindowManager)ui.getSystemService(Context.WINDOW_SERVICE);
-        root=new FrameLayout(ui);GradientDrawable bg=new GradientDrawable();bg.setColor(Color.rgb(246,247,250));bg.setCornerRadius(dp(20));root.setBackground(bg);root.setClipToOutline(true);root.setElevation(dp(12));
-        web=new WebView(ui);web.setBackgroundColor(Color.rgb(246,247,250));web.setMinimumHeight(0);WebView.setWebContentsDebuggingEnabled(false);
+        root=new FrameLayout(ui);GradientDrawable bg=new GradientDrawable();bg.setColor(Color.rgb(241,248,255));bg.setCornerRadius(dp(20));root.setBackground(bg);root.setClipToOutline(true);root.setElevation(dp(12));
+        web=new WebView(ui);web.setBackgroundColor(Color.rgb(241,248,255));web.setMinimumHeight(0);WebView.setWebContentsDebuggingEnabled(false);
         FrameLayout.LayoutParams body=new FrameLayout.LayoutParams(-1,-1);body.topMargin=dp(40);root.addView(web,body);
-        LinearLayout bar=new LinearLayout(ui);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setBackgroundColor(Color.WHITE);bar.setPadding(dp(12),0,dp(4),0);
-        TextView grip=new TextView(ui);grip.setText("⠿");grip.setTextColor(Color.rgb(94,113,142));grip.setGravity(Gravity.CENTER_VERTICAL);bar.addView(grip,new LinearLayout.LayoutParams(0,dp(40),1));
+        LinearLayout bar=new LinearLayout(ui);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setBackgroundColor(Color.rgb(229,242,255));bar.setPadding(dp(12),0,dp(4),0);
+        TextView grip=new TextView(ui);grip.setText("⠿");grip.setTextColor(Color.rgb(75,111,159));grip.setGravity(Gravity.CENTER_VERTICAL);bar.addView(grip,new LinearLayout.LayoutParams(0,dp(40),1));
         expand=headerButton("⌃","설정 펼치기",23);bar.addView(expand,new LinearLayout.LayoutParams(dp(44),dp(40)));expand.setOnClickListener(v->setExpanded(!expanded));
         Button min=headerButton("—","아이콘으로 접기",18);bar.addView(min,new LinearLayout.LayoutParams(dp(42),dp(40)));min.setOnClickListener(v->js("minimizeFloatingPanel()"));
         Button x=headerButton("×","Loopnote 아이콘과 창 종료",23);bar.addView(x,new LinearLayout.LayoutParams(dp(42),dp(40)));x.setOnClickListener(v->js("closeFloatingPanel()"));
@@ -72,29 +72,37 @@ final class FloatingPanel {
         position.gravity=Gravity.TOP|Gravity.LEFT;position.softInputMode=WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;position.setTitle("Loopnote 시간 설정");resize(true);
         View.OnTouchListener drag=new View.OnTouchListener(){float dx,dy;int x,y;public boolean onTouch(View v,MotionEvent e){switch(e.getActionMasked()){case MotionEvent.ACTION_DOWN:dx=e.getRawX();dy=e.getRawY();x=position.x;y=position.y;return true;case MotionEvent.ACTION_MOVE:position.x=x+Math.round(e.getRawX()-dx);position.y=y+Math.round(e.getRawY()-dy);clamp();if(visible)windows.updateViewLayout(root,position);return true;case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:return true;}return false;}};
         grip.setOnTouchListener(drag);bar.setOnTouchListener(drag);
-        web.setOnKeyListener((v,key,e)->{if(key==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)js("minimizeFloatingPanel()");return true;}return false;});
+        web.setOnKeyListener((v,key,e)->{if(key==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)js("onFloatingBack()");return true;}return false;});
         web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setAllowFileAccess(false);web.getSettings().setAllowContentAccess(false);web.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);web.getSettings().setSupportMultipleWindows(false);
         web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){if(!r.isForMainFrame())return false;return !ORIGIN.equals(r.getUrl().toString());}@Override public void onPageFinished(WebView v,String url){if(bridge==null)connect();}});
         web.setWebChromeClient(new WebChromeClient(){@Override public boolean onConsoleMessage(ConsoleMessage m){if(("LOOPNOTE_DOM_READY:"+token).equals(m.message())){if(bridge==null)connect();return true;}return false;}});
         try{String html=asset("index.html").replace("<head>","<head><script>window.__ANDROID__=true;window.__SHARE_POPUP__=false;window.__FLOATING_PANEL__=true;window.__LOOPNOTE_CHANNEL_TOKEN__="+JSONObject.quote(token)+";</script>").replace("<body>","<body class=\"floating-panel\">").replace("<link rel=\"stylesheet\" href=\"app.css\">","<style>"+asset("app.css")+"</style>").replace("<script src=\"core.js\"></script>","<script>"+asset("core.js")+"</script>").replace("<script src=\"app.js\"></script>","<script>"+asset("app.js")+"</script>");web.loadDataWithBaseURL(ORIGIN,html,"text/html","UTF-8",ORIGIN);}catch(Exception e){destroy();throw new IllegalStateException(e);}
     }
     private int dp(float n){return Math.round(n*ui.getResources().getDisplayMetrics().density);}
-    private Button headerButton(String label,String description,int size){Button b=new Button(ui);b.setText(label);b.setContentDescription(description);b.setTextSize(size);b.setTextColor(Color.rgb(65,85,115));b.setBackgroundColor(Color.TRANSPARENT);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(0,0,0,0);return b;}
-    void resize(boolean center){android.util.DisplayMetrics m=new android.util.DisplayMetrics();windows.getDefaultDisplay().getMetrics(m);position.width=Math.min((int)(m.widthPixels*.92f),dp(520));position.height=expanded?Math.min((int)(m.heightPixels*.70f),dp(650)):dp(140);if(center){position.x=(m.widthPixels-position.width)/2;position.y=m.heightPixels-position.height-dp(32);}clamp();if(visible)windows.updateViewLayout(root,position);}
+    private Button headerButton(String label,String description,int size){Button b=new Button(ui);b.setText(label);b.setContentDescription(description);b.setTextSize(size);b.setTextColor(Color.rgb(28,71,130));b.setBackgroundColor(Color.TRANSPARENT);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(0,0,0,0);return b;}
+    void resize(boolean center){android.util.DisplayMetrics m=new android.util.DisplayMetrics();windows.getDefaultDisplay().getMetrics(m);position.width=Math.min((int)(m.widthPixels*.92f),dp(520));position.height=expanded?Math.min((int)(m.heightPixels*.70f),dp(650)):dp(164);if(center){position.x=(m.widthPixels-position.width)/2;position.y=m.heightPixels-position.height-dp(32);}clamp();if(visible)windows.updateViewLayout(root,position);}
     private void setExpanded(boolean value){expanded=value;expand.setText(value?"⌄":"⌃");expand.setContentDescription(value?"시간만 보기":"설정 펼치기");resize(true);js("setPanelExpanded("+value+")");}
     private void clamp(){android.util.DisplayMetrics m=new android.util.DisplayMetrics();windows.getDefaultDisplay().getMetrics(m);position.x=Math.max(0,Math.min(m.widthPixels-position.width,position.x));position.y=Math.max(dp(24),Math.min(m.heightPixels-position.height-dp(24),position.y));}
     void show(){if(destroyed)return;updateSession();if(!visible){windows.addView(root,position);visible=true;web.onResume();}}
     void hide(){if(visible){windows.removeView(root);visible=false;}}
     void updateSession(){android.content.SharedPreferences p=app.getSharedPreferences("floating_session",0);long next=p.getLong("revision",0);if(next!=revision){revision=next;pending=p.getString("link",null);deliver();}}
     private void deliver(){if(ready&&pending!=null){String value=pending;pending=null;js("receiveFloatingYouTubeLink("+JSONObject.quote(value)+")");}}
-    private boolean shared(String id){return app.getSharedPreferences("floating_session",0).getString("link","").contains(id);}
+    private boolean shared(String id) {
+        String link = app.getSharedPreferences("floating_session", 0).getString("link", "");
+        return id.equals(FloatingBubbleService.sharedVideoId(link));
+    }
     private void connect(){WebMessagePort[] ports=web.createWebMessageChannel();bridge=ports[0];bridge.setWebMessageCallback(new WebMessagePort.WebMessageCallback(){@Override public void onMessage(WebMessagePort port,WebMessage message){long id=-1;try{JSONObject d=new JSONObject(message.getData());id=d.getLong("id");final long request=id;String action=d.getString("action");if("load".equals(action)||"saveVideo".equals(action)){storage.execute(()->{try{if("load".equals(action))reply(request,LibraryStore.load(app),null);else reply(request,LibraryStore.saveVideo(app,d.getString("videoId"),d.isNull("value")?null:d.getString("value"),d.getLong("expectedRev")),null);}catch(Exception e){reply(request,null,e.getMessage());}});return;}
             Object result=true;switch(action){
                 case "ready":ready=true;main.post(()->deliver());break;
                 case "mediaSnapshot":result=YouTubeRemote.get(app).snapshot(d.getString("videoId"),shared(d.getString("videoId")));break;
-                case "mediaStart":result=YouTubeRemote.get(app).start(d.getString("videoId"),shared(d.getString("videoId")),d.getLong("startMs"),d.getLong("endMs"),d.optInt("count",0));break;
+                case "mediaStart":result=YouTubeRemote.get(app).start(token,d.getString("videoId"),shared(d.getString("videoId")),d.getLong("startMs"),d.getLong("endMs"),d.getInt("count"));break;
+                case "mediaStartSequence": {
+                    String videoId = d.getString("videoId");
+                    result = YouTubeRemote.get(app).startSequence(token, videoId, shared(videoId), d.getJSONArray("ranges"), d.getInt("count"));
+                    break;
+                }
                 case "panelExpanded":setExpanded(d.optBoolean("expanded",false));break;
-                case "mediaStop":YouTubeRemote.get(app).stop();break;
+                case "mediaStop":result=YouTubeRemote.get(app).stopForOwner(token);break;
                 case "collapsePanel":case "minimize":case "closePopup":main.post(collapse);break;
                 case "closeOverlay":case "retirePanel":main.post(close);break;
                 case "openSetup":external(new Intent(app,SetupActivity.class));break;
