@@ -66,3 +66,9 @@ test('Loopnote 백업이 아닌 파일은 거부한다', () => {
   assert.throws(() => C.mergeBackup([], { hello: 'world' }), /백업 파일이 아니에요/);
   assert.throws(() => C.mergeBackup([], null), /백업 파일이 아니에요/);
 });
+
+test('예전 버전이 저장한 "제목 없는 영상"은 빈 제목으로 본다', () => {
+  const [video] = C.cleanLibrary([{ id: SONG, title: '제목 없는 영상', loops: [] }]);
+  assert.equal(video.title, '');
+  assert.equal(C.acceptTitle(video, '진짜 제목'), true);
+});

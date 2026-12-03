@@ -407,13 +407,15 @@ dialog::backdrop { background: #143c653e; }
 .mini-player span { display: block; color: var(--muted); }
 
 /* v5: video titles and search */
-.card-title { color: var(--text); font-size: 15px; font-weight: 700; overflow-wrap: anywhere; margin-bottom: 2px; }
+.card-title { color: var(--text); font-size: 16px; font-weight: 700; overflow-wrap: anywhere; margin-bottom: 2px; }
 .card-title.untitled { color: var(--muted); font-weight: 600; }
 .search-input { width: 100%; margin: 0 0 12px; padding: 11px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: 14px; }
 .detail-title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .detail-title-row .detail-heading { min-width: 0; overflow-wrap: anywhere; }
-.button.small { flex-shrink: 0; padding: 7px 12px; font-size: 13px; }
+.button.small { flex-shrink: 0; min-height: 0; padding: 7px 12px; font-size: 13px; }
+.detail-title-row { margin-top: 10px; }
 
 /* v5: settings dialog */
 .settings-version { margin: 10px 0 4px; color: var(--muted); font-size: 13px; }
 .dialog-action small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.card-title + .card-meta strong { font-size: 14px; font-weight: 600; color: var(--muted); }
