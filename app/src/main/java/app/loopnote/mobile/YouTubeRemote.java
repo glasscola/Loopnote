@@ -65,10 +65,10 @@ public final class YouTubeRemote {
         final int generation=++connectionGeneration;connecting=true;connectionError="";
         browser=new MediaBrowser(context,component,new MediaBrowser.ConnectionCallback(){
             @Override public void onConnected(){if(generation!=connectionGeneration)return;connecting=false;connectionError="";}
-            @Override public void onConnectionFailed(){if(generation!=connectionGeneration)return;connecting=false;connectionError="유튜브가 재생 연결을 허용하지 않았어요. 유튜브를 재생한 뒤 다시 시도해 주세요.";if(active)fail(connectionError);}
-            @Override public void onConnectionSuspended(){if(generation!=connectionGeneration)return;connecting=false;connectionError="유튜브 연결이 종료됐어요. 영상을 재생한 뒤 다시 공유해 주세요.";if(active)fail(connectionError);}
+            @Override public void onConnectionFailed(){if(generation!=connectionGeneration)return;connecting=false;connectionError="유튜브가 재생 연결을 허용하지 않았어요. 유튜브를 재생한 뒤 다시 시도해 주세요.";ErrorLog.add(context,"연결",connectionError);if(active)fail(connectionError);}
+            @Override public void onConnectionSuspended(){if(generation!=connectionGeneration)return;connecting=false;connectionError="유튜브 연결이 종료됐어요. 영상을 재생한 뒤 다시 공유해 주세요.";ErrorLog.add(context,"연결",connectionError);if(active)fail(connectionError);}
         },null);
-        try{browser.connect();handler.postDelayed(()->{if(generation==connectionGeneration&&connecting){connecting=false;connectionError="유튜브 연결 응답이 없어요. 유튜브에서 영상을 재생해 주세요.";browser.disconnect();if(active)fail(connectionError);}},8000);}catch(Exception problem){connecting=false;connectionError="유튜브 연결을 시작하지 못했어요.";}
+        try{browser.connect();handler.postDelayed(()->{if(generation==connectionGeneration&&connecting){connecting=false;connectionError="유튜브 연결 응답이 없어요. 유튜브에서 영상을 재생해 주세요.";ErrorLog.add(context,"연결",connectionError);browser.disconnect();if(active)fail(connectionError);}},8000);}catch(Exception problem){connecting=false;connectionError="유튜브 연결을 시작하지 못했어요.";}
     }
     public String connectionStatus(){if(browser!=null&&browser.isConnected())return "✓ 유튜브 서비스 연결됨";return connecting?"유튜브 연결 확인 중…":connectionError.isEmpty()?"유튜브를 열고 영상을 공유해 주세요.":connectionError;}
     public void disconnect(){beginShare("");connectionGeneration++;connecting=false;lastConnectAttempt=0;connectionError="";error="";completed=0;acknowledged=false;verified=false;if(browser!=null)browser.disconnect();browser=null;controller=null;identity="";videoId="";}
@@ -111,7 +111,7 @@ public final class YouTubeRemote {
         }
         if (published == null) {
             if (!id.equals(sharedVideoId) || (!sharedIdentity.isEmpty() && !sharedIdentity.equals(signature))) {
-                throw new Exception("현재 영상에서 공유 → Loopnote v4로 다시 열어 주세요.");
+                throw new Exception("현재 영상에서 공유 → Loopnote로 다시 열어 주세요.");
             }
             sharedIdentity = signature;
         }
@@ -136,7 +136,7 @@ public final class YouTubeRemote {
         return lastSnapshot = snapshot();
     }
     private JSONObject snapshot()throws Exception{
-        PlaybackState state=state();MediaMetadata data=controller.getMetadata();return new JSONObject().put("positionMs",position(state)).put("speed",state.getPlaybackSpeed()).put("playing",state.getState()==PlaybackState.STATE_PLAYING).put("canSeek",(state.getActions()&PlaybackState.ACTION_SEEK_TO)!=0).put("durationMs",data==null?0:data.getLong(MediaMetadata.METADATA_KEY_DURATION)).put("active",active).put("confirmed",acknowledged).put("completed",completed).put("rangeIndex",sequence==null?0:sequence.index).put("verified",verified).put("error",error).put("seekCommands",seekCommands).put("pauseCommands",pauseCommands).put("playCommands",playCommands);
+        PlaybackState state=state();MediaMetadata data=controller.getMetadata();return new JSONObject().put("positionMs",position(state)).put("speed",state.getPlaybackSpeed()).put("playing",state.getState()==PlaybackState.STATE_PLAYING).put("canSeek",(state.getActions()&PlaybackState.ACTION_SEEK_TO)!=0).put("durationMs",data==null?0:data.getLong(MediaMetadata.METADATA_KEY_DURATION)).put("title",data==null||data.getString(MediaMetadata.METADATA_KEY_TITLE)==null?"":data.getString(MediaMetadata.METADATA_KEY_TITLE)).put("active",active).put("confirmed",acknowledged).put("completed",completed).put("rangeIndex",sequence==null?0:sequence.index).put("verified",verified).put("error",error).put("seekCommands",seekCommands).put("pauseCommands",pauseCommands).put("playCommands",playCommands);
     }
     public JSONObject start(Object owner,String id,boolean shared,long a,long b,int repetitions)throws Exception{
         JSONArray ranges = new JSONArray().put(new JSONObject().put("startMs", a).put("endMs", b));
@@ -347,5 +347,5 @@ public final class YouTubeRemote {
         error = "";
         return true;
     }
-    private void fail(String reason){stop();error=reason==null?"유튜브 제어 연결이 끊겼어요.":reason;}
+    private void fail(String reason){stop();error=reason==null?"유튜브 제어 연결이 끊겼어요.":reason;ErrorLog.add(context,"반복",error);}
 }

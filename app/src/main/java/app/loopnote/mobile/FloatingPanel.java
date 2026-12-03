@@ -95,7 +95,7 @@ final class FloatingPanel {
         String link = app.getSharedPreferences("floating_session", 0).getString("link", "");
         return id.equals(FloatingBubbleService.sharedVideoId(link));
     }
-    private void connect(){WebMessagePort[] ports=web.createWebMessageChannel();bridge=ports[0];bridge.setWebMessageCallback(new WebMessagePort.WebMessageCallback(){@Override public void onMessage(WebMessagePort port,WebMessage message){long id=-1;try{JSONObject d=new JSONObject(message.getData());id=d.getLong("id");final long request=id;String action=d.getString("action");if("load".equals(action)||"saveVideo".equals(action)){storage.execute(()->{try{if("load".equals(action))reply(request,LibraryStore.load(app),null);else reply(request,LibraryStore.saveVideo(app,d.getString("videoId"),d.isNull("value")?null:d.getString("value"),d.getLong("expectedRev")),null);}catch(Exception e){reply(request,null,e.getMessage());}});return;}
+    private void connect(){WebMessagePort[] ports=web.createWebMessageChannel();bridge=ports[0];bridge.setWebMessageCallback(new WebMessagePort.WebMessageCallback(){@Override public void onMessage(WebMessagePort port,WebMessage message){long id=-1;try{JSONObject d=new JSONObject(message.getData());id=d.getLong("id");final long request=id;String action=d.getString("action");if("load".equals(action)||"saveVideo".equals(action)){storage.execute(()->{try{if("load".equals(action))reply(request,LibraryStore.load(app),null);else reply(request,LibraryStore.saveVideo(app,d.getString("videoId"),d.isNull("value")?null:d.getString("value"),d.getLong("expectedRev")),null);}catch(Exception e){failed(action,request,e);}});return;}
             Object result=true;switch(action){
                 case "ready":ready=true;main.post(()->deliver());break;
                 case "mediaSnapshot":result=YouTubeRemote.get(app).snapshot(d.getString("videoId"),shared(d.getString("videoId")));break;
@@ -110,11 +110,17 @@ final class FloatingPanel {
                 case "collapsePanel":case "minimize":case "closePopup":main.post(collapse);break;
                 case "closeOverlay":case "retirePanel":main.post(close);break;
                 case "openSetup":external(new Intent(app,SetupActivity.class));break;
+                case "logError":ErrorLog.add(app,"화면",d.optString("message"));break;
+                case "appInfo":result=new JSONObject().put("version",ErrorLog.versionName(app)).put("errors",ErrorLog.count(app));break;
+                case "copyErrorLog":copyErrorLog(app);break;
                 case "openYoutube":Uri uri=Uri.parse(d.optString("url"));String host=uri.getHost();if(!"https".equals(uri.getScheme())||!("www.youtube.com".equals(host)||"youtube.com".equals(host)||"youtu.be".equals(host)))throw new Exception("YouTube 링크를 확인해 주세요.");external(new Intent(Intent.ACTION_VIEW,uri).setPackage("com.google.android.youtube"));break;
                 case "playing":case "stopped":case "closeMini":break;
                 default:throw new Exception("알 수 없는 앱 요청이에요.");
             }reply(id,result,null);
-        }catch(Exception e){if(id>=0)reply(id,null,e.getMessage());}}});web.postWebMessage(new WebMessage(token,new WebMessagePort[]{ports[1]}),Uri.parse(ORIGIN));}
+        }catch(Exception e){failed(actionOf(message),id,e);}}});web.postWebMessage(new WebMessage(token,new WebMessagePort[]{ports[1]}),Uri.parse(ORIGIN));}
+    private void failed(String action,long id,Exception e){ErrorLog.add(app,action,e.getMessage());if(id>=0)reply(id,null,e.getMessage());}
+    static String actionOf(WebMessage message){try{return new JSONObject(message.getData()).optString("action","요청");}catch(Exception e){return "요청";}}
+    static void copyErrorLog(Context context){android.content.ClipboardManager clip=(android.content.ClipboardManager)context.getSystemService(Context.CLIPBOARD_SERVICE);clip.setPrimaryClip(android.content.ClipData.newPlainText("Loopnote 오류 기록",ErrorLog.text(context)));}
     private void external(Intent i){main.post(()->{collapse.run();app.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));});}
     private void reply(long id,Object result,String error){main.post(()->{if(destroyed||bridge==null)return;try{JSONObject v=new JSONObject().put("id",id).put("result",result==null?JSONObject.NULL:result);if(error!=null)v.put("error",error);bridge.postMessage(new WebMessage(v.toString()));}catch(Exception ignored){}});}
     private String asset(String name)throws Exception{try(InputStream in=app.getAssets().open(name);ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toString(StandardCharsets.UTF_8.name());}}

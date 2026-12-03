@@ -27,6 +27,44 @@
   const order = [...new Set(Array.isArray(ids) ? ids : [])];
   return order.map(id => byId.get(id)).filter(Boolean);
  }
+ // ①②③ … for the play order of checked bookmarks.
+ function orderLabel(n){return n>=1&&n<=20?String.fromCodePoint(0x2460+n-1):`${n}.`;}
+ function selectionNumbers(video, ids){
+  const numbers=new Map();
+  bookmarkSelection(video, ids).forEach((loop,i)=>numbers.set(loop.id,i+1));
+  return numbers;
+ }
+ // Fill a missing title from YouTube; never overwrite a name the user chose.
+ function acceptTitle(video, title){
+  const clean=String(title||'').trim().slice(0,160);
+  if(!clean||video.title)return false;
+  video.title=clean;return true;
+ }
+ function backupFile(videos, exportedAt=new Date().toISOString()){
+  return {app:'Loopnote',format:1,exportedAt,videos:videos.map(({rev,...video})=>video)};
+ }
+ // Adds bookmarks from a backup without touching or replacing existing ones.
+ function mergeBackup(videos, backup){
+  const incoming=Array.isArray(backup)?backup:backup&&backup.app==='Loopnote'&&Array.isArray(backup.videos)?backup.videos:null;
+  if(!incoming)throw Error('Loopnote 백업 파일이 아니에요.');
+  const result={changed:[],addedVideos:0,addedLoops:0};
+  for(const video of cleanLibrary(incoming)){
+   const existing=videos.find(v=>v.id===video.id);
+   if(!existing){
+    if(!video.loops.length)continue;
+    videos.push({...video,rev:0,draft:null,draftId:null});
+    result.changed.push(video.id);result.addedVideos++;result.addedLoops+=video.loops.length;continue;
+   }
+   let changed=acceptTitle(existing,video.title);
+   for(const loop of video.loops){
+    const duplicate=existing.loops.some(l=>l.id===loop.id||(l.start===loop.start&&l.end===loop.end&&l.name===loop.name));
+    if(duplicate)continue;
+    existing.loops.push({...loop});result.addedLoops++;changed=true;
+   }
+   if(changed)result.changed.push(existing.id);
+  }
+  return result;
+ }
  function cleanLibrary(input){
   if(!Array.isArray(input))return [];
   return input.filter(v=>v&&/^[\w-]{11}$/.test(v.id)).map(v=>({id:v.id,title:String(v.title||'').slice(0,160),rev:Number.isSafeInteger(v.rev)?v.rev:0,updated:Number(v.updated)||0,repeatIds:Array.isArray(v.repeatIds)?[...new Set(v.repeatIds.filter(id=>typeof id==='string'))]:[],repeatCount:Number.isInteger(v.repeatCount)&&v.repeatCount>=1&&v.repeatCount<=999?v.repeatCount:null,lastId:typeof v.lastId==='string'?v.lastId:null,draftId:typeof v.draftId==='string'?v.draftId:null,draft:validDraft(v.draft)?withoutRate(v.draft):null,loops:(Array.isArray(v.loops)?v.loops:[]).filter(l=>l&&typeof l.id==='string'&&!validate(l)).map(l=>({id:l.id,name:String(l.name||'이름 없는 구간').slice(0,40),start:l.start,end:l.end,count:l.count,updated:Number(l.updated)||0}))}));
@@ -46,5 +84,5 @@
    }return null;
   }
  }
- const api={fmt,fmtHours,parseTime,timeFromDigits,parseLink,validate,atCurrentTime,bookmarkSelection,cleanLibrary,LoopEngine};if(typeof module!=='undefined')module.exports=api;root.LoopCore=api;
+ const api={fmt,fmtHours,parseTime,timeFromDigits,parseLink,validate,atCurrentTime,bookmarkSelection,cleanLibrary,orderLabel,selectionNumbers,acceptTitle,backupFile,mergeBackup,LoopEngine};if(typeof module!=='undefined')module.exports=api;root.LoopCore=api;
 })(typeof window!=='undefined'?window:globalThis);
