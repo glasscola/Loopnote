@@ -167,7 +167,7 @@ public class MainActivity extends Activity {
             @Override public void onMessage(WebMessagePort port,WebMessage message){
                 long requestId=-1;try{JSONObject data=new JSONObject(message.getData());String action=data.optString("action");long id=data.getLong("id");requestId=id;
                     if("load".equals(action)||"saveVideo".equals(action)){
-                        storageWorker.execute(()->{try{if("load".equals(action))reply(id,LibraryStore.load(MainActivity.this),null);else reply(id,LibraryStore.saveVideo(MainActivity.this,data.getString("videoId"),data.isNull("value")?null:data.getString("value"),data.getLong("expectedRev")),null);}catch(Exception error){reply(id,null,error.getMessage());}});return;
+                        storageWorker.execute(()->{try{if("load".equals(action))reply(id,LibraryStore.load(MainActivity.this),null);else reply(id,LibraryStore.saveVideo(MainActivity.this,data.getString("videoId"),data.isNull("value")?null:data.getString("value"),data.getLong("expectedRev")),null);}catch(Exception error){ErrorLog.add(MainActivity.this,action,error.getMessage());reply(id,null,error.getMessage());}});return;
                     }
                     Object result=true;
                     switch(action){
@@ -180,6 +180,11 @@ public class MainActivity extends Activity {
                         case "retirePanel":if(isSharePopup())web.post(()->finish());break;
                         case "showBubble":web.post(()->startActivity(new Intent(MainActivity.this,ShareEntryActivity.class)));break;
                         case "openSetup":web.post(()->startActivity(new Intent(MainActivity.this,SetupActivity.class)));break;
+                        case "logError":ErrorLog.add(MainActivity.this,"화면",data.optString("message"));break;
+                        case "appInfo":result=new JSONObject().put("version",ErrorLog.versionName(MainActivity.this)).put("errors",ErrorLog.count(MainActivity.this)).put("backup",!isSharePopup());break;
+                        case "copyErrorLog":FloatingPanel.copyErrorLog(MainActivity.this);break;
+                        case "exportBackup":if(isSharePopup())throw new Exception("앱을 직접 열어 백업해 주세요.");String json=data.getString("json"),name=data.getString("name");web.post(()->startExport(json,name));break;
+                        case "importBackup":if(isSharePopup())throw new Exception("앱을 직접 열어 가져와 주세요.");web.post(()->startImport());break;
                         case "mediaSnapshot":result=YouTubeRemote.get(MainActivity.this).snapshot(data.getString("videoId"),isSharedVideo(data.getString("videoId")));break;
                         case "mediaStart":
                             if(!android.provider.Settings.canDrawOverlays(MainActivity.this))throw new Exception("다른 앱 위에 표시를 먼저 허용해 주세요.");
@@ -191,12 +196,85 @@ public class MainActivity extends Activity {
                         default:throw new IllegalArgumentException("알 수 없는 앱 요청이에요.");
                     }
                     reply(id,result,null);
-                }catch(Exception problem){if(requestId>=0)reply(requestId,null,problem.getMessage());}
+                }catch(Exception problem){ErrorLog.add(MainActivity.this,FloatingPanel.actionOf(message),problem.getMessage());if(requestId>=0)reply(requestId,null,problem.getMessage());}
             }
         });
         // Send the capability only to the bundled top-level document, never to YouTube frames.
         web.postWebMessage(new WebMessage(channelToken,new WebMessagePort[]{ports[1]}),Uri.parse(ORIGIN));
     }
+    // ---- Backup: system file picker, so no storage permission is needed. ----
+    private static final int REQUEST_EXPORT = 41, REQUEST_IMPORT = 42;
+    private static final int MAX_BACKUP_BYTES = 5_000_000;
+    private String pendingExport;
+
+    private void startExport(String json, String name) {
+        pendingExport = json;
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+                .putExtra(Intent.EXTRA_TITLE, name), REQUEST_EXPORT);
+        } catch (Exception error) {
+            pendingExport = null;
+            backupDone("onBackupExported", false, "파일 저장 창을 열지 못했어요.");
+        }
+    }
+
+    private void startImport() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain", "application/octet-stream"}),
+                REQUEST_IMPORT);
+        } catch (Exception error) {
+            backupDone("onBackupImported", false, "파일 선택 창을 열지 못했어요.");
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent intent) {
+        super.onActivityResult(request, result, intent);
+        if (request != REQUEST_EXPORT && request != REQUEST_IMPORT) return;
+        Uri uri = result == RESULT_OK && intent != null ? intent.getData() : null;
+        if (request == REQUEST_EXPORT) {
+            String json = pendingExport;
+            pendingExport = null;
+            if (uri == null || json == null) { backupDone("onBackupExported", false, null); return; }
+            storageWorker.execute(() -> {
+                try (java.io.OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (out == null) throw new IOException("no stream");
+                    out.write(json.getBytes(StandardCharsets.UTF_8));
+                    backupDone("onBackupExported", true, null);
+                } catch (Exception error) {
+                    ErrorLog.add(this, "백업 내보내기", error.getMessage());
+                    backupDone("onBackupExported", false, "백업 파일을 저장하지 못했어요.");
+                }
+            });
+        } else {
+            if (uri == null) { backupDone("onBackupImported", false, null); return; }
+            storageWorker.execute(() -> {
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    if (in == null) throw new IOException("no stream");
+                    byte[] buffer = new byte[8192];
+                    int n;
+                    while ((n = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, n);
+                        if (out.size() > MAX_BACKUP_BYTES) throw new IOException("백업 파일이 너무 커요.");
+                    }
+                    backupDone("onBackupImported", true, out.toString(StandardCharsets.UTF_8.name()));
+                } catch (Exception error) {
+                    ErrorLog.add(this, "백업 가져오기", error.getMessage());
+                    backupDone("onBackupImported", false, "백업 파일을 읽지 못했어요.");
+                }
+            });
+        }
+    }
+
+    /** Calls window[callback](ok, value) in the page; value is a message or the file text. */
+    private void backupDone(String callback, boolean ok, String value) {
+        runOnUiThread(() -> js("window." + callback + "&&" + callback + "(" + ok + ","
+            + (value == null ? "null" : JSONObject.quote(value)) + ")"));
+    }
+
     private void reply(long id,Object value,String error){
         runOnUiThread(()->{if(destroyed||bridgePort==null)return;try{JSONObject response=new JSONObject();response.put("id",id);response.put("result",value==null?JSONObject.NULL:value);if(error!=null)response.put("error",error);bridgePort.postMessage(new WebMessage(response.toString()));}catch(Exception ignored){}});
     }

@@ -40,10 +40,16 @@ function persist(videoId=current?.id){
 function toast(message,undo=false){clearTimeout(toastTimer);$('#toastMessage').textContent=message;$('#undoDelete').classList.toggle('hidden',!undo);$('#toast').classList.remove('hidden');toastTimer=setTimeout(()=>{$('#toast').classList.add('hidden');undoEntry=null;},undo?7000:4000);}
 function countText(count){return count===null?'무한':`${count}회`;}
 function getVideo(id){return videos.find(v=>v.id===id);}
+function videoName(video){return video.title||'제목 없는 영상';}
 function sorted(){return [...videos].sort((a,b)=>b.updated-a.updated);}
 function renderHome(){
- const items=sorted();$('#videoCount').textContent=videos.length;$('#sideCount').textContent=videos.reduce((sum,v)=>sum+v.loops.length,0);
- $('#videoGrid').innerHTML=items.length?items.map(v=>{const last=v.loops.find(l=>l.id===v.lastId)||v.loops[0];return `<button class="video-card" data-video="${v.id}"><div class="thumbnail" style="display:grid;place-items:center;color:var(--blue)">${icon('loop')}</div><div class="card-content"><div class="card-meta">${last?'<strong>'+esc(last.name)+'</strong>':''}${last?C.fmt(last.start)+' → '+C.fmt(last.end):'구간 설정'}</div><div class="card-sub">저장 구간 ${v.loops.length}개</div></div><span>›</span></button>`;}).join(''):'<div class="empty-state"><strong>저장한 구간이 없어요</strong><p>유튜브 영상에서 공유하거나 링크를 추가하세요.</p></div>';
+ const query=$('#searchInput').value.trim().toLowerCase();
+ const matches=v=>!query||videoName(v).toLowerCase().includes(query)||v.loops.some(l=>l.name.toLowerCase().includes(query));
+ const items=sorted().filter(matches);$('#videoCount').textContent=videos.length;$('#sideCount').textContent=videos.reduce((sum,v)=>sum+v.loops.length,0);
+ $('#searchInput').classList.toggle('hidden',videos.length<2);
+ $('#videoGrid').innerHTML=items.length?items.map(v=>{const last=v.loops.find(l=>l.id===v.lastId)||v.loops[0];return `<button class="video-card" data-video="${v.id}"><div class="thumbnail" style="display:grid;place-items:center;color:var(--blue)">${icon('loop')}</div><div class="card-content"><div class="card-title${v.title?'':' untitled'}">${esc(videoName(v))}</div><div class="card-meta">${last?'<strong>'+esc(last.name)+'</strong>':''}${last?C.fmt(last.start)+' → '+C.fmt(last.end):'구간 설정'}</div><div class="card-sub">저장 구간 ${v.loops.length}개</div></div><span>›</span></button>`;}).join('')
+  :query?'<div class="empty-state"><strong>검색 결과가 없어요</strong><p>영상 제목이나 북마크 이름으로 찾아보세요.</p></div>'
+  :'<div class="empty-state"><strong>저장한 구간이 없어요</strong><p>유튜브 영상에서 공유하거나 링크를 추가하세요.</p></div>';
 }
 function home(){if(editorOpen)closeEditor();detailId=null;$('#homeView').classList.remove('hidden');$('#detailView').classList.add('hidden');renderHome();}
 function showDetail(id) {
@@ -56,7 +62,8 @@ function showDetail(id) {
  $('#detailView').innerHTML=`<div class="detail-tools">
   <button class="detail-back" data-action="home">${icon('back')} 돌아가기</button>
   <button class="button secondary" data-action="detailNew">+ 새 구간</button>
- </div><h2 class="detail-heading">이 영상의 북마크</h2>
+ </div><div class="detail-title-row"><h2 class="detail-heading">${esc(videoName(video))}</h2>
+  <button class="button secondary small" data-action="renameVideo">이름 변경</button></div>
  <div id="detailBookmarks" class="saved-loop-list"></div><div id="detailSequenceControls"></div>`;
  renderBookmarkPicker(video, $('#detailBookmarks'), $('#detailSequenceControls'), true);
  $('#detailBookmarks').scrollTop = scrollTop;
@@ -137,19 +144,21 @@ function bookmarkChoice(video) {
 
 function renderBookmarkPicker(video, list, controls, inLibrary) {
  const choice = bookmarkChoice(video);
- const ordered = C.bookmarkSelection(video, video.loops.map(loop => loop.id));
+ // The list stays in timeline order; the check badge shows the play order.
+ const ordered = [...video.loops].sort((a, b) => a.start - b.start || a.end - b.end);
  const scrollTop = list.scrollTop;
  list.innerHTML = ordered.length ? ordered.map(loop => `
   <div class="bookmark-row">
     <button class="saved-loop bookmark-choice" data-bookmark-choice="${esc(loop.id)}"
             data-owner="${video.id}" aria-pressed="${choice.ids.has(loop.id)}">
-      <span class="bookmark-check" aria-hidden="true">${icon('check')}</span>
+      <span class="bookmark-check" aria-hidden="true"></span>
       <span class="bookmark-caption"><strong>${esc(loop.name)}</strong><br>${C.fmt(loop.start)} – ${C.fmt(loop.end)}</span>
     </button>
     <button class="bookmark-edit-button" data-owner="${video.id}" data-edit-bookmark="${esc(loop.id)}"
             aria-label="${esc(loop.name)} 수정">${icon('edit')} 수정</button>
   </div>`).join('') : '<p class="empty-bookmarks">이 영상에 저장한 구간이 없어요.</p>';
  list.scrollTop = scrollTop;
+ paintChoiceOrder(video, list);
 
  if (!ordered.length) {
   controls.innerHTML = '';
@@ -174,13 +183,24 @@ function renderBookmarkPicker(video, list, controls, inLibrary) {
  updateBookmarkControls(video, controls, inLibrary);
 }
 
+function paintChoiceOrder(video, list) {
+ const numbers = C.selectionNumbers(video, [...bookmarkChoice(video).ids]);
+ for (const button of list.querySelectorAll('[data-bookmark-choice]')) {
+  const n = numbers.get(button.dataset.bookmarkChoice);
+  button.setAttribute('aria-pressed', String(!!n));
+  button.querySelector('.bookmark-check').textContent = n ? String(n) : '';
+  const name = button.querySelector('strong')?.textContent || '';
+  button.setAttribute('aria-label', n ? `${n}번째로 재생: ${name}` : `${name} 선택 안 됨`);
+ }
+}
+
 function updateBookmarkControls(video, controls, inLibrary) {
  const button = controls.querySelector('[data-repeat-bookmarks]');
  if (!button) return;
  const choice = bookmarkChoice(video);
  const selected = C.bookmarkSelection(video, [...choice.ids]);
  controls.querySelector('.sequence-order').textContent = selected.length
-  ? selected.map(loop => loop.name).join(' → ') : '반복할 구간을 선택하세요';
+  ? selected.map((loop, i) => `${C.orderLabel(i + 1)} ${loop.name}`).join(' → ') : '반복할 구간을 체크한 순서대로 재생해요';
  button.disabled = !selected.length || starting || (choice.count !== null &&
   (!Number.isInteger(choice.count) || choice.count < 1 || choice.count > 999));
  button.textContent = inLibrary ? '유튜브에서 열기' : selected.length === 1
@@ -194,7 +214,7 @@ function setBookmarkView(visible) {
 
 function openBookmarks() {
  if (!current || !editorOpen) return;
- if (sourceChanged) return toast('현재 유튜브 영상에서 공유 → Loopnote v4로 열어 주세요.');
+ if (sourceChanged) return toast('현재 유튜브 영상에서 공유 → Loopnote로 열어 주세요.');
  setExpanded(true);
  setBookmarkView(true);
 }
@@ -235,7 +255,7 @@ async function repeatBookmarks(videoId, inLibrary) {
       (inLibrary ? detailId !== videoId : current !== video)) return;
   if (inLibrary) {
    if (!nativeAvailable) return toast('Android 앱에서 유튜브를 열어 주세요.');
-   showActions('유튜브에서 공유 → Loopnote v4로 연 뒤 북마크를 누르세요.', [
+   showActions('유튜브에서 공유 → Loopnote로 연 뒤 북마크를 누르세요.', [
     {label:'유튜브 열기', run:()=>native('openYoutube',{url:'https://www.youtube.com/watch?v='+videoId})}
    ]);
    return;
@@ -322,10 +342,16 @@ async function remoteRequest(action,extra={},userAction=true){
   }
  }
 }
-function applyRemote(snapshot){remoteSnapshot=snapshot;playbackMessage='';playerReady=true;playing=snapshot.playing;engine.active=snapshot.active;loadedDuration=snapshot.durationMs/1000;$('#livePosition').textContent=C.fmt(Math.round(snapshot.positionMs/100));$('#playerStatus').textContent=snapshot.error||(snapshot.active&&!snapshot.confirmed?'유튜브 이동 응답 확인 중':snapshot.active&&!snapshot.playing?'유튜브 일시정지 · 반복 대기':snapshot.active?`유튜브 반복 중 · ${snapshot.completed}회 완료`:snapshot.completed>0?`${snapshot.completed}회 완료`:'준비됨');renderSettings();}
+function rememberTitle(snapshot){
+ // Only trust the title when not looping: during playback YouTube may be showing an ad.
+ if(!current||snapshot.active||!C.acceptTitle(current,snapshot.title))return;
+ $('#playerTitle').textContent=current.title;$('#editorVideoLabel').textContent=current.title;
+ persist(current.id);renderHome();
+}
+function applyRemote(snapshot){rememberTitle(snapshot);remoteSnapshot=snapshot;playbackMessage='';playerReady=true;playing=snapshot.playing;engine.active=snapshot.active;loadedDuration=snapshot.durationMs/1000;$('#livePosition').textContent=C.fmt(Math.round(snapshot.positionMs/100));$('#playerStatus').textContent=snapshot.error||(snapshot.active&&!snapshot.confirmed?'유튜브 이동 응답 확인 중':snapshot.active&&!snapshot.playing?'유튜브 일시정지 · 반복 대기':snapshot.active?`유튜브 반복 중 · ${snapshot.completed}회 완료`:snapshot.completed>0?`${snapshot.completed}회 완료`:'준비됨');renderSettings();}
 async function startLoop(){
  if(starting)return;
- if(sourceChanged)return toast('현재 유튜브 영상에서 공유 → Loopnote v4로 열어 주세요.');
+ if(sourceChanged)return toast('현재 유튜브 영상에서 공유 → Loopnote로 열어 주세요.');
  const generation=editorGeneration;
  const wasActive=engine.active;
  const error=wasActive?'':C.validate(draft,loadedDuration);
@@ -414,7 +440,7 @@ window.minimizeFloatingPanel=minimizeFloatingPanel;window.closeFloatingPanel=clo
 window.onNativePip=active=>{mini=active;document.body.classList.toggle('native-pip',active);if(active){document.body.classList.add('mini-mode');$('#miniPlayer').classList.add('hidden');document.body.classList.remove('no-scroll');}else{document.body.classList.remove('mini-mode');if(editorOpen)document.body.classList.add('no-scroll');}};
 window.onNativeStop=()=>{engine.stop();$('#playerStatus').textContent='유튜브에서 영상을 재생한 뒤 다시 시도해 주세요.';if(draft)renderSettings();};
 window.onNativePause=()=>{};
-window.onNativeResume=async()=>{if(!nativeAvailable||!storageReady||editorOpen||explicitSaving)return;const generation=editorGeneration;await saveQueue;const stored=await native('load');if(editorOpen||generation!==editorGeneration)return;if(stored!==null){try{acceptLibrary(stored);renderHome();if(detailId)showDetail(detailId);}catch{toast('저장된 구간을 불러오지 못했어요.');}}};
+window.onNativeResume=async()=>{if(!nativeAvailable||!storageReady||editorOpen||explicitSaving||backupBusy)return;const generation=editorGeneration;await saveQueue;const stored=await native('load');if(editorOpen||generation!==editorGeneration)return;if(stored!==null){try{acceptLibrary(stored);renderHome();if(detailId)showDetail(detailId);}catch{toast('저장된 구간을 불러오지 못했어요.');}}};
 function backFromDialog(){
  if($('#actionDialog').open){$('#actionDialog').close();return true;}
  if(bookmarkEditDialog.open){closeBookmarkEdit();return true;}
@@ -617,7 +643,7 @@ document.addEventListener('click',e=>{
  const key = b.dataset.bookmarkChoice;
  if (!video.loops.some(loop => loop.id === key)) return;
  if (choice.ids.has(key)) choice.ids.delete(key); else choice.ids.add(key);
- b.setAttribute('aria-pressed', choice.ids.has(key));
+ paintChoiceOrder(video, $(inLibrary ? '#detailBookmarks' : '#savedLoopList'));
  updateBookmarkControls(video, $(inLibrary ? '#detailSequenceControls' : '#overlaySequenceControls'), inLibrary);
  return;
 }if(b.dataset.action){actions[b.dataset.action]?.();return;}if(b.dataset.preset)return selectBookmark(b.dataset.owner,b.dataset.preset);if(b.dataset.video)return showDetail(b.dataset.video);if(b.dataset.edit)return selectBookmark(b.dataset.owner,b.dataset.edit);if(b.dataset.play)return openEditor(detailId,b.dataset.play,true);if(b.dataset.menu)return loopMenu(b.dataset.owner,b.dataset.menu);if(b.dataset.nudge)nudge(b.dataset.nudge);});
@@ -696,6 +722,63 @@ async function initialize(){
  }catch(error){storageReady=false;storageStatus('저장소 연결 실패',true);toast(error.message);$('#shareLoading').textContent='저장소를 연결하지 못했어요. 창을 닫고 다시 열어주세요.';}
  if(nativeAvailable)$('#openSetup').classList.remove('hidden');if(nativeAvailable&&!floatingPanel)$('#enableBubble').classList.remove('hidden');renderHome();window.loopnoteReady=true;if(nativeAvailable&&storageReady)await native('ready');
 }
+// ---- Settings, backup and error log ----
+let backupBusy=false;
+async function openSettings(){
+ const info=await native('appInfo')||{};
+ const d=$('#actionDialog');
+ d.innerHTML=`<div class="dialog-head"><h2>설정</h2><button class="icon-button" data-action="closeActions" aria-label="닫기">${icon('close')}</button></div>
+  <p class="settings-version">Loopnote ${esc(info.version||'')}</p>
+  <button class="dialog-action" data-action="settingsPermissions">표시 권한·시작 설정</button>
+  ${info.backup?`<button class="dialog-action" data-action="exportBackup">북마크 내보내기 <small>백업 파일로 저장</small></button>
+  <button class="dialog-action" data-action="importBackup">북마크 가져오기 <small>지금 북마크에 추가</small></button>`:''}
+  <button class="dialog-action" data-action="copyErrorLog">오류 기록 복사 <small>${info.errors?`${info.errors}건`:'기록 없음'}</small></button>`;
+ d.showModal();
+}
+async function exportBackup(){
+ $('#actionDialog').close();
+ if(backupBusy)return;
+ await saveQueue;
+ if(!videos.some(v=>v.loops.length))return toast('내보낼 북마크가 없어요.');
+ backupBusy=true;
+ try{
+  const date=new Date().toISOString().slice(0,10);
+  await nativeCall('exportBackup',{json:JSON.stringify(C.backupFile(videos),null,1),name:`Loopnote-백업-${date}.json`});
+ }catch(error){backupBusy=false;toast(error.message);}
+}
+window.onBackupExported=(ok,message)=>{backupBusy=false;if(ok)toast('북마크를 파일로 저장했어요.');else if(message)toast(message);};
+async function importBackup(){
+ $('#actionDialog').close();
+ if(backupBusy)return;
+ if(editorOpen)closeEditor();
+ backupBusy=true;
+ try{await nativeCall('importBackup');}catch(error){backupBusy=false;toast(error.message);}
+}
+window.onBackupImported=async(ok,text)=>{
+ if(!ok){backupBusy=false;if(text)toast(text);return;}
+ try{
+  let data;
+  try{data=JSON.parse(text);}catch{throw Error('백업 파일 형식이 올바르지 않아요.');}
+  await saveQueue;
+  acceptLibrary(await nativeCall('load'));
+  const result=C.mergeBackup(videos,data);
+  if(!result.changed.length)return toast('새로 추가할 북마크가 없어요. 이미 모두 들어 있어요.');
+  let failed=0;
+  for(const id of result.changed)if(!await persist(id))failed++;
+  acceptLibrary(await nativeCall('load'));
+  renderHome();if(detailId)showDetail(detailId);
+  toast(failed?`영상 ${failed}개는 가져오지 못했어요. 다시 시도해 주세요.`:`영상 ${result.addedVideos}개, 구간 ${result.addedLoops}개를 추가했어요.`);
+ }catch(error){
+  toast(error.message);native('logError',{message:'백업 가져오기: '+error.message});
+ }finally{backupBusy=false;}
+};
+async function copyErrorLog(){
+ $('#actionDialog').close();
+ try{await nativeCall('copyErrorLog');toast('오류 기록을 복사했어요. 제보할 때 붙여 넣어 주세요.');}catch(error){toast(error.message);}
+}
+Object.assign(actions,{openSettings,exportBackup,importBackup,copyErrorLog,
+ settingsPermissions:()=>{$('#actionDialog').close();native('openSetup');}});
+
 // Last-resort guard: an unexpected script error must not leave buttons stuck in a busy state.
 function recoverFromUnexpectedError(){
  starting=false;remoteBusy=false;
@@ -703,8 +786,8 @@ function recoverFromUnexpectedError(){
  try{if(editorOpen&&draft)renderSettings();}catch{}
  toast('일시적인 오류가 발생했어요. 다시 시도해 주세요.');
 }
-window.addEventListener('error',event=>{if(event.error)recoverFromUnexpectedError();});
-window.addEventListener('unhandledrejection',()=>recoverFromUnexpectedError());
+window.addEventListener('error',event=>{if(!event.error)return;native('logError',{message:String(event.error.stack||event.message).slice(0,400)});recoverFromUnexpectedError();});
+window.addEventListener('unhandledrejection',event=>{native('logError',{message:String(event.reason?.stack||event.reason).slice(0,400)});recoverFromUnexpectedError();});
 initialize();
 
 
