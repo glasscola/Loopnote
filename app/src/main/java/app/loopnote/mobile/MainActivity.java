@@ -95,6 +95,12 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPageFinished(WebView view,String url){if(bridgePort==null)connectBridge();}
+            // Recover from a WebView renderer crash instead of letting it kill the app.
+            @Override public boolean onRenderProcessGone(WebView view,android.webkit.RenderProcessGoneDetail detail){
+                YouTubeRemote.get(MainActivity.this).stopForOwner(channelToken);
+                if(!destroyed)recreate();
+                return true;
+            }
         });
         web.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onConsoleMessage(ConsoleMessage message){

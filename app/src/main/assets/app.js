@@ -10,9 +10,16 @@ window.addEventListener('message',event=>{
  if(!nativeAvailable||event.data!==channelToken||nativePort||!event.ports?.[0]||(event.source&&event.source!==window))return;
  nativePort=event.ports[0];nativePort.onmessage=event=>{try{const message=JSON.parse(event.data),request=nativeRequests.get(message.id);if(!request)return;clearTimeout(request.timer);nativeRequests.delete(message.id);if(message.error)request.reject(Error(message.error));else request.resolve(message.result);}catch{}};nativePort.start();bridgeResolve();
 });
+// Throws the request's own error. Use this when the message matters: the shared
+// nativeError below can be overwritten by another request finishing in between.
+async function nativeCall(action,data={}){
+ if(!nativeAvailable)throw Error('Android 앱에서 사용할 수 있어요.');
+ if(!nativePort)await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('앱 연결 시간이 초과됐어요. 앱을 다시 열어주세요.')),6000);bridgeReady.then(()=>{clearTimeout(timer);resolve();});});
+ return await new Promise((resolve,reject)=>{const id=++nativeSequence,timer=setTimeout(()=>{nativeRequests.delete(id);reject(Error('앱 응답이 지연되고 있어요. 다시 시도해 주세요.'));},6000);nativeRequests.set(id,{resolve,reject,timer});nativePort.postMessage(JSON.stringify({id,action,...data}));});
+}
 async function native(action,data={}){
  if(!nativeAvailable)return null;
- try{if(!nativePort)await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('앱 연결 시간이 초과됐어요. 앱을 다시 열어주세요.')),6000);bridgeReady.then(()=>{clearTimeout(timer);resolve();});});return await new Promise((resolve,reject)=>{const id=++nativeSequence,timer=setTimeout(()=>{nativeRequests.delete(id);reject(Error('앱 저장소 응답이 지연되고 있어요.'));},6000);nativeRequests.set(id,{resolve,reject,timer});nativePort.postMessage(JSON.stringify({id,action,...data}));});}catch(error){nativeError=error.message;return null;}
+ try{return await nativeCall(action,data);}catch(error){nativeError=error.message;return null;}
 }
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon=n=>`<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;
@@ -25,10 +32,10 @@ function acceptLibrary(stored){videos=C.cleanLibrary(JSON.parse(stored));for(con
 function persist(videoId=current?.id){
  if(!videoId)return Promise.resolve(true);const video=getVideo(videoId),value=video?JSON.stringify(video):null;storageStatus('저장 중…');
  const operation=saveQueue.then(async()=>{try{if(!storageReady)throw Error('저장소를 다시 열어주세요.');const expectedRev=revisions.get(videoId)||0;
-  if(nativeAvailable){const rev=await native('saveVideo',{videoId,value,expectedRev});if(rev===null)throw Error(nativeError||'기기에 저장하지 못했어요.');revisions.set(videoId,Number(rev));if(getVideo(videoId))getVideo(videoId).rev=Number(rev);}
+  if(nativeAvailable){const rev=await nativeCall('saveVideo',{videoId,value,expectedRev});if(rev===null)throw Error('기기에 저장하지 못했어요.');revisions.set(videoId,Number(rev));if(getVideo(videoId))getVideo(videoId).rev=Number(rev);}
   else{const stored=C.cleanLibrary(JSON.parse(localStorage.getItem('loopnote.v1')||'[]')),old=stored.find(v=>v.id===videoId);if((old?.rev||0)!==expectedRev)throw Error('다른 창에서 변경됐어요. 화면을 다시 열어주세요.');const next=stored.filter(v=>v.id!==videoId);if(value!==null)next.push({...JSON.parse(value),rev:expectedRev+1});localStorage.setItem('loopnote.v1',JSON.stringify(next));revisions.set(videoId,expectedRev+1);}
   persistFailed=false;storageStatus('이 기기에 저장됨');return true;
- }catch(error){persistFailed=true;storageStatus('저장 실패',true);toast(error.message);return false;}});saveQueue=operation;return operation;
+ }catch(error){persistFailed=true;nativeError=error.message;storageStatus('저장 실패',true);toast(error.message);return false;}});saveQueue=operation;return operation;
 }
 function toast(message,undo=false){clearTimeout(toastTimer);$('#toastMessage').textContent=message;$('#undoDelete').classList.toggle('hidden',!undo);$('#toast').classList.remove('hidden');toastTimer=setTimeout(()=>{$('#toast').classList.add('hidden');undoEntry=null;},undo?7000:4000);}
 function countText(count){return count===null?'무한':`${count}회`;}
@@ -298,10 +305,22 @@ function stopPlayback(){
  return nativeAvailable ? native('mediaStop') : Promise.resolve(true);
 }
 function destroyPlayer(){player=null;playerReady=false;remoteSnapshot=null;}
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function remoteRequest(action,extra={},userAction=true){
  if(!nativeAvailable)throw Error('유튜브 원격 제어는 Android 앱에서 사용할 수 있어요.');
- const result=await native(action,{videoId:current.id,...extra});
- if(result===null){const message=nativeError||'유튜브 연결을 확인해 주세요.';throw Error(message);}return result;
+ const videoId=current.id;
+ // The YouTube connection is set up asynchronously; a tap right after sharing
+ // used to fail with "연결 중". Retry a few times instead of surfacing it.
+ for(let attempt=0;;attempt++){
+  try{
+   const result=await nativeCall(action,{videoId,...extra});
+   if(result===null)throw Error('유튜브 연결을 확인해 주세요.');
+   return result;
+  }catch(error){
+   if(!userAction||attempt>=4||!/연결 중|연결 확인 중/.test(error.message))throw error;
+   await wait(600);
+  }
+ }
 }
 function applyRemote(snapshot){remoteSnapshot=snapshot;playbackMessage='';playerReady=true;playing=snapshot.playing;engine.active=snapshot.active;loadedDuration=snapshot.durationMs/1000;$('#livePosition').textContent=C.fmt(Math.round(snapshot.positionMs/100));$('#playerStatus').textContent=snapshot.error||(snapshot.active&&!snapshot.confirmed?'유튜브 이동 응답 확인 중':snapshot.active&&!snapshot.playing?'유튜브 일시정지 · 반복 대기':snapshot.active?`유튜브 반복 중 · ${snapshot.completed}회 완료`:snapshot.completed>0?`${snapshot.completed}회 완료`:'준비됨');renderSettings();}
 async function startLoop(){
@@ -369,7 +388,7 @@ setInterval(async()=>{
  const id=current.id,epoch=remoteEpoch;
  const stillCurrent=()=>editorOpen&&current.id===id&&epoch===remoteEpoch&&!starting;
  try {
-  const snapshot=await remoteRequest('mediaSnapshot');
+  const snapshot=await remoteRequest('mediaSnapshot',{},false);
   if(stillCurrent()){
    updateSourceError(snapshot.error);
    applyRemote(snapshot);
@@ -413,7 +432,9 @@ window.setPanelExpanded=expanded=>{if(!expanded)setBookmarkView(false);document.
 async function receiveLink(value,openSettings=true){
  const generation=++linkGeneration;const parsed=C.parseLink(value);if(!parsed){$('#urlError').textContent='YouTube 링크를 확인해 주세요.';toast('YouTube 링크를 확인해 주세요.');return false;}
  await saveQueue;if(generation!==linkGeneration)return false;if(editorOpen)await captureDraft();await saveQueue;if(generation!==linkGeneration)return false;
- const stored=nativeAvailable?await native('load'):(localStorage.getItem('loopnote.v1')||'[]');if(generation!==linkGeneration)return false;if(stored===null)return toast(nativeError);acceptLibrary(stored);editorOpen=false;current=null;
+ const stored=nativeAvailable?await native('load'):(localStorage.getItem('loopnote.v1')||'[]');if(generation!==linkGeneration)return false;if(stored===null){toast(nativeError||'저장된 구간을 불러오지 못했어요.');return false;}
+ try{acceptLibrary(stored);}catch{toast('저장된 구간을 불러오지 못했어요. 창을 닫고 다시 열어 주세요.');return false;}
+ editorOpen=false;current=null;
  $('#addDialog').close();$('#actionDialog').close();closeBookmarkEdit();bookmarkChoices.delete(parsed.id);let v=getVideo(parsed.id);if(!v){v={id:parsed.id,title:'',loops:[],lastId:null,draft:null,updated:Date.now()};videos.push(v);persist(v.id);}
  if(openSettings){setExpanded(false);detailId=parsed.id;openEditor(parsed.id,null,false,false,parsed.ticks||600);}else home();$('#shareLoading').classList.add('hidden');return true;
 }
@@ -675,6 +696,15 @@ async function initialize(){
  }catch(error){storageReady=false;storageStatus('저장소 연결 실패',true);toast(error.message);$('#shareLoading').textContent='저장소를 연결하지 못했어요. 창을 닫고 다시 열어주세요.';}
  if(nativeAvailable)$('#openSetup').classList.remove('hidden');if(nativeAvailable&&!floatingPanel)$('#enableBubble').classList.remove('hidden');renderHome();window.loopnoteReady=true;if(nativeAvailable&&storageReady)await native('ready');
 }
+// Last-resort guard: an unexpected script error must not leave buttons stuck in a busy state.
+function recoverFromUnexpectedError(){
+ starting=false;remoteBusy=false;
+ if(explicitSaving){explicitSaving=false;const side=$('.settings-side');if(side)side.inert=false;bookmarkEditForm.inert=false;}
+ try{if(editorOpen&&draft)renderSettings();}catch{}
+ toast('일시적인 오류가 발생했어요. 다시 시도해 주세요.');
+}
+window.addEventListener('error',event=>{if(event.error)recoverFromUnexpectedError();});
+window.addEventListener('unhandledrejection',()=>recoverFromUnexpectedError());
 initialize();
 
 

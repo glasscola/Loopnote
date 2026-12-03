@@ -21,10 +21,11 @@
  function atCurrentTime(loop,seconds){if(!Number.isFinite(seconds)||seconds<0)throw Error('현재 재생 시각을 확인할 수 없어요.');const tick=Math.round(seconds*10);return {...loop,start:tick,end:tick};}
  function validDraft(loop){return loop&&Number.isInteger(loop.start)&&loop.end===loop.start?!validate({...loop,end:loop.start+1}):loop&&!validate(loop);}
  function withoutRate(value){const {rate,...rest}=value;return rest;}
+ // Plays in the order the user checked the bookmarks (C, A -> C -> A -> C ...).
  function bookmarkSelection(video, ids) {
-  const wanted = new Set(Array.isArray(ids) ? ids : []);
-  return video.loops.filter(loop => wanted.has(loop.id))
-   .sort((a, b) => a.start - b.start || a.end - b.end);
+  const byId = new Map(video.loops.map(loop => [loop.id, loop]));
+  const order = [...new Set(Array.isArray(ids) ? ids : [])];
+  return order.map(id => byId.get(id)).filter(Boolean);
  }
  function cleanLibrary(input){
   if(!Array.isArray(input))return [];

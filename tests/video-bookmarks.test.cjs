@@ -4,7 +4,7 @@ test('A/B의 동일한 이름·구간 ID도 영상 ID별로 보존한다',()=>{c
 
 test('기존 북마크 배속 값은 버리고 시간·이름·횟수는 유지한다',()=>{const v=C.cleanLibrary([{id:'aqz-KE-bpKQ',draft:{start:10,end:100,rate:0,count:3},loops:[{id:'old',name:'후렴',start:10,end:100,rate:1.3,count:3}]}])[0];assert.equal(v.loops.length,1);assert.equal('rate' in v.loops[0],false);assert.equal('rate' in v.draft,false);assert.equal(v.loops[0].count,3);assert.equal(v.loops[0].name,'후렴');});
 
-test('선택한 북마크만 현재 영상에서 시작 시각 순서로 반복한다', () => {
+test('선택한 북마크만 현재 영상에서 체크한 순서로 반복한다', () => {
   const [song, lecture] = C.cleanLibrary([
     { id: 'aqz-KE-bpKQ', repeatIds: ['C', 'A'], repeatCount: 3, loops: [
       { id: 'C', start: 17400, end: 18000, count: null },
@@ -13,7 +13,9 @@ test('선택한 북마크만 현재 영상에서 시작 시각 순서로 반복�
     ] },
     { id: 'M7lc1UVf-VE', loops: [{ id: 'A', start: 100, end: 200, count: null }] },
   ]);
-  assert.deepEqual(C.bookmarkSelection(song, song.repeatIds).map(loop => loop.id), ['A', 'C']);
+  assert.deepEqual(C.bookmarkSelection(song, song.repeatIds).map(loop => loop.id), ['C', 'A']);
+  assert.deepEqual(C.bookmarkSelection(song, ['A', 'C']).map(loop => loop.id), ['A', 'C']);
+  assert.deepEqual(C.bookmarkSelection(song, ['B', 'C', 'A']).map(loop => loop.id), ['B', 'C', 'A']);
   assert.deepEqual(C.bookmarkSelection(song, ['B', 'B', 'deleted']).map(loop => loop.id), ['B']);
   assert.equal(song.repeatCount, 3);
   assert.deepEqual(lecture.repeatIds, []);

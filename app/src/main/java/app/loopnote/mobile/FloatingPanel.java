@@ -39,7 +39,7 @@ final class FloatingPanel {
     private static final String ORIGIN="https://app.loopnote.mobile/";
     private final Context app,ui;
     private final WindowManager windows;
-    private final Runnable collapse,close;
+    private final Runnable collapse,close,lost;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService storage=Executors.newSingleThreadExecutor();
     private final String token=UUID.randomUUID().toString();
@@ -52,8 +52,9 @@ final class FloatingPanel {
     private long revision;
     private String pending;
 
-    FloatingPanel(Context context,Runnable collapse,Runnable close){
-        app=context.getApplicationContext();this.collapse=collapse;this.close=close;YouTubeRemote.get(app).prepare();
+    /** @param lost called after the panel destroyed itself (e.g. its WebView renderer died). */
+    FloatingPanel(Context context,Runnable collapse,Runnable close,Runnable lost){
+        app=context.getApplicationContext();this.collapse=collapse;this.close=close;this.lost=lost;YouTubeRemote.get(app).prepare();
         WindowManager base=(WindowManager)context.getSystemService(Context.WINDOW_SERVICE);
         Context display=context.createDisplayContext(base.getDefaultDisplay());
         if(Build.VERSION.SDK_INT>=30)display=display.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,null);
@@ -70,21 +71,24 @@ final class FloatingPanel {
         root.addView(bar,new FrameLayout.LayoutParams(-1,dp(40)));
         position=new WindowManager.LayoutParams(1,1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
         position.gravity=Gravity.TOP|Gravity.LEFT;position.softInputMode=WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;position.setTitle("Loopnote 시간 설정");resize(true);
-        View.OnTouchListener drag=new View.OnTouchListener(){float dx,dy;int x,y;public boolean onTouch(View v,MotionEvent e){switch(e.getActionMasked()){case MotionEvent.ACTION_DOWN:dx=e.getRawX();dy=e.getRawY();x=position.x;y=position.y;return true;case MotionEvent.ACTION_MOVE:position.x=x+Math.round(e.getRawX()-dx);position.y=y+Math.round(e.getRawY()-dy);clamp();if(visible)windows.updateViewLayout(root,position);return true;case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:return true;}return false;}};
+        View.OnTouchListener drag=new View.OnTouchListener(){float dx,dy;int x,y;public boolean onTouch(View v,MotionEvent e){switch(e.getActionMasked()){case MotionEvent.ACTION_DOWN:dx=e.getRawX();dy=e.getRawY();x=position.x;y=position.y;return true;case MotionEvent.ACTION_MOVE:position.x=x+Math.round(e.getRawX()-dx);position.y=y+Math.round(e.getRawY()-dy);clamp();relayout();return true;case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:return true;}return false;}};
         grip.setOnTouchListener(drag);bar.setOnTouchListener(drag);
         web.setOnKeyListener((v,key,e)->{if(key==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)js("onFloatingBack()");return true;}return false;});
         web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setAllowFileAccess(false);web.getSettings().setAllowContentAccess(false);web.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);web.getSettings().setSupportMultipleWindows(false);
-        web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){if(!r.isForMainFrame())return false;return !ORIGIN.equals(r.getUrl().toString());}@Override public void onPageFinished(WebView v,String url){if(bridge==null)connect();}});
+        web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){if(!r.isForMainFrame())return false;return !ORIGIN.equals(r.getUrl().toString());}@Override public void onPageFinished(WebView v,String url){if(bridge==null)connect();}
+            // Without this, a renderer crash (common under memory pressure) kills the whole app.
+            @Override public boolean onRenderProcessGone(WebView v,android.webkit.RenderProcessGoneDetail detail){main.post(()->{destroy();lost.run();});return true;}});
         web.setWebChromeClient(new WebChromeClient(){@Override public boolean onConsoleMessage(ConsoleMessage m){if(("LOOPNOTE_DOM_READY:"+token).equals(m.message())){if(bridge==null)connect();return true;}return false;}});
         try{String html=asset("index.html").replace("<head>","<head><script>window.__ANDROID__=true;window.__SHARE_POPUP__=false;window.__FLOATING_PANEL__=true;window.__LOOPNOTE_CHANNEL_TOKEN__="+JSONObject.quote(token)+";</script>").replace("<body>","<body class=\"floating-panel\">").replace("<link rel=\"stylesheet\" href=\"app.css\">","<style>"+asset("app.css")+"</style>").replace("<script src=\"core.js\"></script>","<script>"+asset("core.js")+"</script>").replace("<script src=\"app.js\"></script>","<script>"+asset("app.js")+"</script>");web.loadDataWithBaseURL(ORIGIN,html,"text/html","UTF-8",ORIGIN);}catch(Exception e){destroy();throw new IllegalStateException(e);}
     }
     private int dp(float n){return Math.round(n*ui.getResources().getDisplayMetrics().density);}
     private Button headerButton(String label,String description,int size){Button b=new Button(ui);b.setText(label);b.setContentDescription(description);b.setTextSize(size);b.setTextColor(Color.rgb(28,71,130));b.setBackgroundColor(Color.TRANSPARENT);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(0,0,0,0);return b;}
-    void resize(boolean center){android.util.DisplayMetrics m=new android.util.DisplayMetrics();windows.getDefaultDisplay().getMetrics(m);position.width=Math.min((int)(m.widthPixels*.92f),dp(520));position.height=expanded?Math.min((int)(m.heightPixels*.70f),dp(650)):dp(164);if(center){position.x=(m.widthPixels-position.width)/2;position.y=m.heightPixels-position.height-dp(32);}clamp();if(visible)windows.updateViewLayout(root,position);}
+    void resize(boolean center){android.util.DisplayMetrics m=new android.util.DisplayMetrics();windows.getDefaultDisplay().getMetrics(m);position.width=Math.min((int)(m.widthPixels*.92f),dp(520));position.height=expanded?Math.min((int)(m.heightPixels*.70f),dp(650)):dp(164);if(center){position.x=(m.widthPixels-position.width)/2;position.y=m.heightPixels-position.height-dp(32);}clamp();relayout();}
+    private void relayout(){if(!visible)return;try{windows.updateViewLayout(root,position);}catch(RuntimeException detached){visible=false;}}
     private void setExpanded(boolean value){expanded=value;expand.setText(value?"⌄":"⌃");expand.setContentDescription(value?"시간만 보기":"설정 펼치기");resize(true);js("setPanelExpanded("+value+")");}
     private void clamp(){android.util.DisplayMetrics m=new android.util.DisplayMetrics();windows.getDefaultDisplay().getMetrics(m);position.x=Math.max(0,Math.min(m.widthPixels-position.width,position.x));position.y=Math.max(dp(24),Math.min(m.heightPixels-position.height-dp(24),position.y));}
     void show(){if(destroyed)return;updateSession();if(!visible){windows.addView(root,position);visible=true;web.onResume();}}
-    void hide(){if(visible){windows.removeView(root);visible=false;}}
+    void hide(){if(visible){visible=false;try{windows.removeView(root);}catch(RuntimeException alreadyRemoved){}}}
     void updateSession(){android.content.SharedPreferences p=app.getSharedPreferences("floating_session",0);long next=p.getLong("revision",0);if(next!=revision){revision=next;pending=p.getString("link",null);deliver();}}
     private void deliver(){if(ready&&pending!=null){String value=pending;pending=null;js("receiveFloatingYouTubeLink("+JSONObject.quote(value)+")");}}
     private boolean shared(String id) {
@@ -115,5 +119,6 @@ final class FloatingPanel {
     private void reply(long id,Object result,String error){main.post(()->{if(destroyed||bridge==null)return;try{JSONObject v=new JSONObject().put("id",id).put("result",result==null?JSONObject.NULL:result);if(error!=null)v.put("error",error);bridge.postMessage(new WebMessage(v.toString()));}catch(Exception ignored){}});}
     private String asset(String name)throws Exception{try(InputStream in=app.getAssets().open(name);ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toString(StandardCharsets.UTF_8.name());}}
     private void js(String code){if(!destroyed)web.evaluateJavascript(code,null);}
-    void destroy(){if(destroyed)return;hide();destroyed=true;storage.shutdown();if(bridge!=null)bridge.close();web.stopLoading();web.destroy();}
+    boolean isDestroyed(){return destroyed;}
+    void destroy(){if(destroyed)return;hide();destroyed=true;YouTubeRemote.get(app).stopForOwner(token);storage.shutdown();if(bridge!=null)bridge.close();web.stopLoading();web.destroy();}
 }

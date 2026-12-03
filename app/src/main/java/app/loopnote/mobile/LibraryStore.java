@@ -6,7 +6,9 @@ import org.json.JSONObject;
 /** Serializes per-video updates across the activity and overlay WebViews. */
 final class LibraryStore {
  private static SharedPreferences prefs(Context c){return c.getSharedPreferences("MainActivity",0);}
- static synchronized String load(Context c)throws Exception{SharedPreferences p=prefs(c);JSONArray a=new JSONArray(p.getString("library","[]"));for(int i=0;i<a.length();i++){JSONObject v=a.getJSONObject(i);v.put("rev",p.getLong("video_rev_"+v.getString("id"),v.optLong("rev",0)));}return a.toString();}
+ static synchronized String load(Context c)throws Exception{SharedPreferences p=prefs(c);JSONArray a=new JSONArray(p.getString("library","[]"));JSONArray clean=new JSONArray();
+  // Skip malformed entries instead of failing the whole library (one bad item used to block every load/save).
+  for(int i=0;i<a.length();i++){JSONObject v=a.optJSONObject(i);String id=v==null?"":v.optString("id","");if(!id.matches("[A-Za-z0-9_-]{11}"))continue;v.put("rev",p.getLong("video_rev_"+id,v.optLong("rev",0)));clean.put(v);}return clean.toString();}
  static synchronized long saveVideo(Context c,String id,String value,long expected)throws Exception{
   if(!id.matches("[A-Za-z0-9_-]{11}"))throw new Exception("영상 ID를 확인해 주세요.");
   SharedPreferences p=prefs(c);JSONArray old=new JSONArray(load(c)),next=new JSONArray();long revision=p.getLong("video_rev_"+id,0);
