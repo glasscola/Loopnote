@@ -65,9 +65,10 @@
   }
   return result;
  }
+ function legacyTitle(title){const t=String(title||'').trim().slice(0,160);return t==='제목 없는 영상'?'':t;}
  function cleanLibrary(input){
   if(!Array.isArray(input))return [];
-  return input.filter(v=>v&&/^[\w-]{11}$/.test(v.id)).map(v=>({id:v.id,title:String(v.title||'').slice(0,160),rev:Number.isSafeInteger(v.rev)?v.rev:0,updated:Number(v.updated)||0,repeatIds:Array.isArray(v.repeatIds)?[...new Set(v.repeatIds.filter(id=>typeof id==='string'))]:[],repeatCount:Number.isInteger(v.repeatCount)&&v.repeatCount>=1&&v.repeatCount<=999?v.repeatCount:null,lastId:typeof v.lastId==='string'?v.lastId:null,draftId:typeof v.draftId==='string'?v.draftId:null,draft:validDraft(v.draft)?withoutRate(v.draft):null,loops:(Array.isArray(v.loops)?v.loops:[]).filter(l=>l&&typeof l.id==='string'&&!validate(l)).map(l=>({id:l.id,name:String(l.name||'이름 없는 구간').slice(0,40),start:l.start,end:l.end,count:l.count,updated:Number(l.updated)||0}))}));
+  return input.filter(v=>v&&/^[\w-]{11}$/.test(v.id)).map(v=>({id:v.id,title:legacyTitle(v.title),rev:Number.isSafeInteger(v.rev)?v.rev:0,updated:Number(v.updated)||0,repeatIds:Array.isArray(v.repeatIds)?[...new Set(v.repeatIds.filter(id=>typeof id==='string'))]:[],repeatCount:Number.isInteger(v.repeatCount)&&v.repeatCount>=1&&v.repeatCount<=999?v.repeatCount:null,lastId:typeof v.lastId==='string'?v.lastId:null,draftId:typeof v.draftId==='string'?v.draftId:null,draft:validDraft(v.draft)?withoutRate(v.draft):null,loops:(Array.isArray(v.loops)?v.loops:[]).filter(l=>l&&typeof l.id==='string'&&!validate(l)).map(l=>({id:l.id,name:String(l.name||'이름 없는 구간').slice(0,40),start:l.start,end:l.end,count:l.count,updated:Number(l.updated)||0}))}));
  }
  class LoopEngine{
   constructor(){this.active=false;this.completed=0;this.seeking=false;this.seenStart=false;}
