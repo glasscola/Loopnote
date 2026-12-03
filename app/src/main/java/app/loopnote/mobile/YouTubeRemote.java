@@ -37,6 +37,10 @@ public final class YouTubeRemote {
     private Object playbackOwner;
     private String sharedVideoId="", sharedIdentity="";
     private long completed,seekCommands,pauseCommands,playCommands;
+    /** YouTube briefly drops metadata/position while buffering; only fail if it lasts this long. */
+    private static final long GLITCH_GRACE_MS = 2500;
+    private long glitchSince;
+    private JSONObject lastSnapshot;
     private final MediaController.Callback playbackCallback = new MediaController.Callback() {
         @Override public void onPlaybackStateChanged(PlaybackState update) {
             if (!active || !seeking || update == null) return;
@@ -73,6 +77,7 @@ public final class YouTubeRemote {
         playbackOwner = null;
         sharedVideoId = id;
         sharedIdentity = "";
+        lastSnapshot = null;
         completed = 0;
         error = "";
     }
@@ -91,13 +96,19 @@ public final class YouTubeRemote {
     private void bind(String id,boolean shared)throws Exception{
         prepare();if(browser==null||!browser.isConnected())throw new Exception(connectionError.isEmpty()?"유튜브 연결 중이에요. 잠시 후 다시 눌러주세요.":connectionError);
         android.media.session.MediaSession.Token token = browser.getSessionToken();
+        if (token == null) throw new Exception("유튜브 재생 세션을 찾지 못했어요. 유튜브에서 영상을 재생해 주세요.");
         MediaController found = controller != null && controller.getSessionToken().equals(token)
             ? controller : new MediaController(context, token);
         if(!"com.google.android.youtube".equals(found.getPackageName()))throw new Exception("유튜브 재생 연결을 확인할 수 없어요.");
         String published=publishedId(found);
         if(published!=null&&!published.equals(id))throw new Exception("공유한 영상과 유튜브의 현재 영상이 달라요. 해당 영상을 다시 공유해 주세요.");
         if(published==null&&!shared)throw new Exception("영상 일치를 확인할 수 없어요. 유튜브에서 해당 영상을 다시 공유해 주세요.");
-        String signature=identity(found);if(signature.isEmpty())throw new Exception("유튜브가 영상 정보를 제공하지 않아 안전하게 연결할 수 없어요.");
+        String signature=identity(found);
+        if (signature.isEmpty()) {
+            // Metadata gaps are transient; keep the identity we already verified for this session.
+            if (found == controller && videoId.equals(id) && !identity.isEmpty()) signature = identity;
+            else throw new Exception("유튜브가 영상 정보를 제공하지 않아 안전하게 연결할 수 없어요.");
+        }
         if (published == null) {
             if (!id.equals(sharedVideoId) || (!sharedIdentity.isEmpty() && !sharedIdentity.equals(signature))) {
                 throw new Exception("현재 영상에서 공유 → Loopnote v4로 다시 열어 주세요.");
@@ -110,11 +121,19 @@ public final class YouTubeRemote {
         controller=found;videoId=id;identity=signature;verified=published!=null;state();
     }
     public JSONObject snapshot(String id,boolean shared)throws Exception{
-        if (active && !videoId.equals(id)) {
-            throw new Exception("현재 재생 중인 영상에서 북마크를 열어 주세요.");
+        if (active) {
+            if (!videoId.equals(id)) throw new Exception("현재 재생 중인 영상에서 북마크를 열어 주세요.");
+            // While looping, the ticker already verifies the session (with a grace
+            // period). Re-binding here would stop playback on a momentary metadata gap.
+            try {
+                return lastSnapshot = snapshot();
+            } catch (Exception problem) {
+                if (lastSnapshot == null) throw problem;
+                return new JSONObject(lastSnapshot.toString()).put("active", active).put("error", error);
+            }
         }
         bind(id,shared);
-        return snapshot();
+        return lastSnapshot = snapshot();
     }
     private JSONObject snapshot()throws Exception{
         PlaybackState state=state();MediaMetadata data=controller.getMetadata();return new JSONObject().put("positionMs",position(state)).put("speed",state.getPlaybackSpeed()).put("playing",state.getState()==PlaybackState.STATE_PLAYING).put("canSeek",(state.getActions()&PlaybackState.ACTION_SEEK_TO)!=0).put("durationMs",data==null?0:data.getLong(MediaMetadata.METADATA_KEY_DURATION)).put("active",active).put("confirmed",acknowledged).put("completed",completed).put("rangeIndex",sequence==null?0:sequence.index).put("verified",verified).put("error",error).put("seekCommands",seekCommands).put("pauseCommands",pauseCommands).put("playCommands",playCommands);
@@ -204,9 +223,15 @@ public final class YouTubeRemote {
 
     private void step()throws Exception{
         if(browser==null||!browser.isConnected())throw new Exception("유튜브 연결이 종료되어 반복을 중지했어요.");
-        if(!identity.equals(identity(controller)))throw new Exception("유튜브 영상이 바뀌어 반복을 중지했어요.");
-        if(!browser.getSessionToken().equals(controller.getSessionToken()))throw new Exception("유튜브 재생 세션이 바뀌어 반복을 중지했어요.");
-        PlaybackState state=state();long now=SystemClock.elapsedRealtime(),p=position(state);
+        long now=SystemClock.elapsedRealtime();
+        String glitch = transientProblem();
+        if (glitch != null) {
+            if (glitchSince == 0) glitchSince = now;
+            if (now - glitchSince > GLITCH_GRACE_MS) throw new Exception(glitch);
+            return;
+        }
+        glitchSince = 0;
+        PlaybackState state=state();long p=position(state);
         int playback = state.getState();
         if (playback == PlaybackState.STATE_SKIPPING_TO_NEXT
                 || playback == PlaybackState.STATE_SKIPPING_TO_PREVIOUS
@@ -281,8 +306,26 @@ public final class YouTubeRemote {
             }
         }
     }
+    /** Problems YouTube often reports for a moment while buffering or reloading its player. */
+    private String transientProblem() {
+        if (!controller.getSessionToken().equals(browser.getSessionToken())) {
+            return "유튜브 재생 세션이 바뀌어 반복을 중지했어요.";
+        }
+        String current = identity(controller);
+        if (!identity.equals(current)) {
+            return current.isEmpty() ? "유튜브가 영상 정보를 보내지 않아 반복을 중지했어요."
+                : "유튜브 영상이 바뀌어 반복을 중지했어요.";
+        }
+        PlaybackState state = controller.getPlaybackState();
+        if (state == null || state.getPosition() < 0) return "유튜브가 현재 시간을 제공하지 않아요.";
+        if (state.getState() == PlaybackState.STATE_ERROR) {
+            return "유튜브 원본 영상에서 재생 오류가 발생했어요. 유튜브에서 재생을 확인해 주세요.";
+        }
+        return null;
+    }
     public void stop(){
         active=false;
+        glitchSince=0;
         sequence=null;
         lastTimeline=null;
         seekAcknowledgement=null;

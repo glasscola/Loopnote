@@ -128,8 +128,19 @@ public final class FloatingBubbleService extends Service {
     private void show(){if(bubble==null)createBubble();if(!added)try{windows.addView(bubble,position);added=true;}catch(Exception error){Toast.makeText(this,"화면 위에 아이콘을 표시하지 못했어요. 표시 권한을 확인해 주세요.",Toast.LENGTH_LONG).show();stopSelf();}}
     private void hide(){if(added){try{windows.removeView(bubble);}catch(Exception ignored){}added=false;}}
     private void openPanel(){
-        try{if(panel==null)panel=new FloatingPanel(this,()->{panel.hide();show();},()->stopSession());hide();panel.show();}
-        catch(Exception error){Toast.makeText(this,"앱 창을 열지 못했어요. 알림에서 Loopnote를 눌러주세요.",Toast.LENGTH_LONG).show();}
+        try{
+            if(panel!=null&&panel.isDestroyed())panel=null;
+            if(panel==null)panel=new FloatingPanel(this,
+                ()->{if(panel!=null)panel.hide();show();},
+                ()->stopSession(),
+                ()->{panel=null;show();Toast.makeText(this,"Loopnote 창을 다시 열어 주세요.",Toast.LENGTH_SHORT).show();});
+            hide();panel.show();
+        }
+        catch(Exception error){
+            if(panel!=null){panel.destroy();panel=null;}
+            show();
+            Toast.makeText(this,"앱 창을 열지 못했어요. 아이콘을 다시 눌러 주세요.",Toast.LENGTH_LONG).show();
+        }
     }
     @Override public void onConfigurationChanged(Configuration configuration){super.onConfigurationChanged(configuration);updateBounds();if(position!=null){clamp();updatePosition();}if(panel!=null)panel.resize(false);}
     private void stopSession(){sendBroadcast(new Intent(SESSION_CHANGED).setPackage(getPackageName()).putExtra("shutdown",true));stopSelf();}
