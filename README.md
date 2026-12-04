@@ -4,11 +4,15 @@
 
 ## 다운로드
 
-- [Loopnote v5 APK](https://github.com/glasscola/Loopnote/releases/download/v5/Loopnote-v5.apk)
-- [v5 릴리스와 화면 캡처](https://github.com/glasscola/Loopnote/releases/tag/v5)
+- [Loopnote v6 APK](https://github.com/glasscola/Loopnote/releases/download/v6/Loopnote-v6.apk)
+- [v6 릴리스와 화면 캡처](https://github.com/glasscola/Loopnote/releases/tag/v6)
 - [모든 릴리스](https://github.com/glasscola/Loopnote/releases)
 
-Android 8.0(API 26) 이상이 필요합니다. 설치 후 앱을 한 번 실행하여 ‘다른 앱 위에 표시’와 ‘알림 접근’을 허용하고 저장 점검을 완료하세요. 기기·YouTube 버전에 따라 연결 지원 여부가 다릅니다.
+Android 8.0(API 26) 이상이 필요합니다. 설치 후 앱을 한 번 실행하여 ‘다른 앱 위에 표시’와 ‘알림 접근’을 허용하고 저장 점검을 완료하세요.
+
+웹에서 받은 APK는 Android 13 이상에서 알림 접근 스위치가 회색으로 막힐 수 있습니다(‘제한된 설정’). 이때는 **설정 → 앱 → Loopnote → 오른쪽 위 ⋮ → 제한된 설정 허용**을 누른 뒤 다시 켜세요. 시작 설정 화면의 **앱 정보 열기** 버튼으로 바로 갈 수 있습니다.
+
+![알림 접근 설정](docs/images/notification-access.png) 기기·YouTube 버전에 따라 연결 지원 여부가 다릅니다.
 
 ## 사용 방법
 
