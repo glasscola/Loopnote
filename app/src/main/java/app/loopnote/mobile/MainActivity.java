@@ -181,6 +181,7 @@ public class MainActivity extends Activity {
                         case "showBubble":web.post(()->startActivity(new Intent(MainActivity.this,ShareEntryActivity.class)));break;
                         case "openSetup":web.post(()->startActivity(new Intent(MainActivity.this,SetupActivity.class)));break;
                         case "openNotificationAccess":web.post(()->SetupActivity.openNotificationAccess(MainActivity.this));break;
+                        case "openAppDetails":web.post(()->SetupActivity.openAppDetails(MainActivity.this));break;
                         case "logError":ErrorLog.add(MainActivity.this,"화면",data.optString("message"));break;
                         case "appInfo":result=new JSONObject().put("version",ErrorLog.versionName(MainActivity.this)).put("errors",ErrorLog.count(MainActivity.this)).put("backup",!isSharePopup()).put("access",YouTubeRemote.hasAccess(MainActivity.this));break;
                         case "copyErrorLog":FloatingPanel.copyErrorLog(MainActivity.this);break;
