@@ -37,7 +37,7 @@ function persist(videoId=current?.id){
   persistFailed=false;storageStatus('이 기기에 저장됨');return true;
  }catch(error){persistFailed=true;nativeError=error.message;storageStatus('저장 실패',true);toast(error.message);return false;}});saveQueue=operation;return operation;
 }
-function toast(message,undo=false){clearTimeout(toastTimer);$('#toastMessage').textContent=message;$('#undoDelete').classList.toggle('hidden',!undo);$('#toast').classList.remove('hidden');toastTimer=setTimeout(()=>{$('#toast').classList.add('hidden');undoEntry=null;},undo?7000:4000);}
+function toast(message,undo=false){askAccess(message);clearTimeout(toastTimer);$('#toastMessage').textContent=message;$('#undoDelete').classList.toggle('hidden',!undo);$('#toast').classList.remove('hidden');toastTimer=setTimeout(()=>{$('#toast').classList.add('hidden');undoEntry=null;},undo?7000:4000);}
 function countText(count){return count===null?'무한':`${count}회`;}
 function getVideo(id){return videos.find(v=>v.id===id);}
 function videoName(video){return video.title||'제목 없는 영상';}
@@ -408,8 +408,19 @@ function updateSourceError(message) {
  $('#overlaySequenceControls').replaceChildren();
 }
 
+// Without notification access Loopnote cannot see YouTube's session: offer the switch once per screen.
+let accessAsked=false;
+function askAccess(message){
+ if(accessAsked||!nativeAvailable||$('#actionDialog').open||!/알림 접근/.test(String(message||'')))return;
+ accessAsked=true;
+ showActions('알림 접근을 켜 주세요',[{label:'알림 접근 설정 열기',run:()=>native('openNotificationAccess')},{label:'나중에',run:()=>{}}]);
+}
+// Only ask YouTube for its position while Loopnote is on screen. Polling while
+// hidden kept touching YouTube's session in the background for no reason.
+let panelVisible=true;
+window.setPanelVisible=visible=>{panelVisible=!!visible;if(visible)accessAsked=false;};
 setInterval(async()=>{
- if(!editorOpen||!nativeAvailable||remoteBusy||starting||sourceChanged)return;
+ if(!panelVisible||document.hidden||!editorOpen||!nativeAvailable||remoteBusy||starting||sourceChanged)return;
  remoteBusy=true;
  const id=current.id,epoch=remoteEpoch;
  const stillCurrent=()=>editorOpen&&current.id===id&&epoch===remoteEpoch&&!starting;
@@ -425,6 +436,7 @@ setInterval(async()=>{
    remoteSnapshot=null;
    playbackMessage=error.message;
    updateSourceError(error.message);
+   askAccess(error.message);
    $('#playerStatus').textContent=error.message;
    renderSettings();
   }
@@ -730,6 +742,7 @@ async function openSettings(){
  d.innerHTML=`<div class="dialog-head"><h2>설정</h2><button class="icon-button" data-action="closeActions" aria-label="닫기">${icon('close')}</button></div>
   <p class="settings-version">Loopnote ${esc(info.version||'')}</p>
   <button class="dialog-action" data-action="settingsPermissions">표시 권한·시작 설정</button>
+  <button class="dialog-action" data-action="notificationAccess">유튜브 재생 감지 (알림 접근) <small>${info.access?'허용됨':'허용 필요'}</small></button>
   ${info.backup?`<button class="dialog-action" data-action="exportBackup">북마크 내보내기 <small>백업 파일로 저장</small></button>
   <button class="dialog-action" data-action="importBackup">북마크 가져오기 <small>지금 북마크에 추가</small></button>`:''}
   <button class="dialog-action" data-action="copyErrorLog">오류 기록 복사 <small>${info.errors?`${info.errors}건`:'기록 없음'}</small></button>`;
@@ -777,7 +790,8 @@ async function copyErrorLog(){
  try{await nativeCall('copyErrorLog');toast('오류 기록을 복사했어요. 제보할 때 붙여 넣어 주세요.');}catch(error){toast(error.message);}
 }
 Object.assign(actions,{openSettings,exportBackup,importBackup,copyErrorLog,
- settingsPermissions:()=>{$('#actionDialog').close();native('openSetup');}});
+ settingsPermissions:()=>{$('#actionDialog').close();native('openSetup');},
+ notificationAccess:()=>{$('#actionDialog').close();native('openNotificationAccess');}});
 
 // Last-resort guard: an unexpected script error must not leave buttons stuck in a busy state.
 function recoverFromUnexpectedError(){

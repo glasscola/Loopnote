@@ -2,12 +2,11 @@ package app.loopnote.mobile;
 
 import android.content.ComponentName;
 import android.content.Context;
-import android.content.Intent;
-import android.content.pm.ResolveInfo;
-import android.media.browse.MediaBrowser;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
+import android.provider.Settings;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -22,11 +21,10 @@ public final class YouTubeRemote {
     private final Context context;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private MediaController controller;
-    private MediaBrowser browser;
-    private boolean connecting;
-    private int connectionGeneration;
-    private long lastConnectAttempt;
-    private String connectionError="";
+    /** Set by the session callback when YouTube tears down the session we are driving. */
+    private boolean sessionGone;
+    static final String YOUTUBE="com.google.android.youtube";
+    public static final String ACCESS_MESSAGE="알림 접근을 허용해 주세요. 설정에서 Loopnote의 ‘알림 접근’을 켜야 재생 중인 유튜브를 찾을 수 있어요.";
     private String videoId="",identity="",error="";
     private boolean active,seeking,verified,acknowledged,awaitingPlay,checkingEnd,resumeOnly;
     private long start,end,seekIssued,seekTarget,playIssued,endCheckIssued,lastActualPosition,progressIssued;
@@ -50,28 +48,50 @@ public final class YouTubeRemote {
                 seekAcknowledgement = update;
             }
         }
+        @Override public void onSessionDestroyed() { sessionGone = true; }
     };
     private final Runnable ticker=new Runnable(){@Override public void run(){if(!active)return;try{step();}catch(Exception problem){fail(problem.getMessage());}if(active)handler.postDelayed(this,20);}};
     private YouTubeRemote(Context context){this.context=context;}
-    /** Uses only the exported platform MediaBrowserService; no notification access. */
-    public void prepare(){
-        if(Looper.myLooper()!=Looper.getMainLooper()){handler.post(()->prepare());return;}
-        if(browser!=null&&(browser.isConnected()||connecting))return;
-        long now=SystemClock.elapsedRealtime();if(lastConnectAttempt>0&&now-lastConnectAttempt<5000)return;lastConnectAttempt=now;
-        if(browser!=null){browser.disconnect();browser=null;}
-        List<ResolveInfo> found=context.getPackageManager().queryIntentServices(new Intent("android.media.browse.MediaBrowserService").setPackage("com.google.android.youtube"),0);
-        ComponentName component=null;for(ResolveInfo info:found){if(info.serviceInfo!=null&&info.serviceInfo.exported&&"com.google.android.youtube".equals(info.serviceInfo.packageName)&&(info.serviceInfo.permission==null||context.checkSelfPermission(info.serviceInfo.permission)==android.content.pm.PackageManager.PERMISSION_GRANTED)){component=new ComponentName(info.serviceInfo.packageName,info.serviceInfo.name);break;}}
-        if(component==null){connectionError="이 유튜브 버전은 외부 재생 연결을 제공하지 않아요.";return;}
-        final int generation=++connectionGeneration;connecting=true;connectionError="";
-        browser=new MediaBrowser(context,component,new MediaBrowser.ConnectionCallback(){
-            @Override public void onConnected(){if(generation!=connectionGeneration)return;connecting=false;connectionError="";}
-            @Override public void onConnectionFailed(){if(generation!=connectionGeneration)return;connecting=false;connectionError="유튜브가 재생 연결을 허용하지 않았어요. 유튜브를 재생한 뒤 다시 시도해 주세요.";ErrorLog.add(context,"연결",connectionError);if(active)fail(connectionError);}
-            @Override public void onConnectionSuspended(){if(generation!=connectionGeneration)return;connecting=false;connectionError="유튜브 연결이 종료됐어요. 영상을 재생한 뒤 다시 공유해 주세요.";ErrorLog.add(context,"연결",connectionError);if(active)fail(connectionError);}
-        },null);
-        try{browser.connect();handler.postDelayed(()->{if(generation==connectionGeneration&&connecting){connecting=false;connectionError="유튜브 연결 응답이 없어요. 유튜브에서 영상을 재생해 주세요.";ErrorLog.add(context,"연결",connectionError);browser.disconnect();if(active)fail(connectionError);}},8000);}catch(Exception problem){connecting=false;connectionError="유튜브 연결을 시작하지 못했어요.";}
+    /**
+     * Earlier versions bound YouTube's MediaBrowserService. Current YouTube refuses
+     * that bind, and each retry briefly started YouTube's media service, which
+     * interrupted background playback. Loopnote now only reads the session YouTube
+     * already publishes, which needs notification access and never touches YouTube
+     * until the user starts a loop.
+     */
+    public void prepare(){}
+    public static boolean hasAccess(Context context){
+        String enabled=Settings.Secure.getString(context.getContentResolver(),"enabled_notification_listeners");
+        if(enabled==null)return false;
+        ComponentName mine=new ComponentName(context,MediaAccessService.class);
+        for(String item:enabled.split(":")){ComponentName name=ComponentName.unflattenFromString(item);if(mine.equals(name))return true;}
+        return false;
     }
-    public String connectionStatus(){if(browser!=null&&browser.isConnected())return "✓ 유튜브 서비스 연결됨";return connecting?"유튜브 연결 확인 중…":connectionError.isEmpty()?"유튜브를 열고 영상을 공유해 주세요.":connectionError;}
-    public void disconnect(){beginShare("");connectionGeneration++;connecting=false;lastConnectAttempt=0;connectionError="";error="";completed=0;acknowledged=false;verified=false;if(browser!=null)browser.disconnect();browser=null;controller=null;identity="";videoId="";}
+    /** The YouTube session that is currently published, preferring the requested video. */
+    private MediaController findYouTube(String id)throws Exception{
+        if(!hasAccess(context))throw new Exception(ACCESS_MESSAGE);
+        List<MediaController> sessions;
+        try{
+            MediaSessionManager manager=context.getSystemService(MediaSessionManager.class);
+            sessions=manager.getActiveSessions(new ComponentName(context,MediaAccessService.class));
+        }catch(SecurityException denied){throw new Exception(ACCESS_MESSAGE);}
+        MediaController first=null,playing=null;
+        for(MediaController candidate:sessions){
+            if(!YOUTUBE.equals(candidate.getPackageName()))continue;
+            if(id!=null&&id.equals(publishedId(candidate)))return candidate;
+            if(first==null)first=candidate;
+            PlaybackState s=candidate.getPlaybackState();
+            if(playing==null&&s!=null&&s.getState()==PlaybackState.STATE_PLAYING)playing=candidate;
+        }
+        if(playing!=null)return playing;
+        if(first!=null)return first;
+        throw new Exception("재생 중인 유튜브를 찾지 못했어요. 유튜브에서 영상을 재생한 뒤 다시 눌러 주세요.");
+    }
+    public String connectionStatus(){
+        if(!hasAccess(context))return "알림 접근 허용 필요";
+        try{findYouTube(null);return "✓ 유튜브 재생 감지됨";}catch(Exception problem){return problem.getMessage();}
+    }
+    public void disconnect(){stop();beginShare("");error="";completed=0;acknowledged=false;verified=false;controller=null;identity="";videoId="";}
     public void beginShare(String id) {
         stop();
         playbackOwner = null;
@@ -94,12 +114,8 @@ public final class YouTubeRemote {
     private PlaybackState state()throws Exception{if(controller==null)throw new Exception("유튜브를 재생한 뒤 다시 공유해 주세요.");PlaybackState state=controller.getPlaybackState();if(state!=null&&state.getState()==PlaybackState.STATE_ERROR)throw new Exception("유튜브 원본 영상에서 재생 오류가 발생했어요. 유튜브에서 재생을 확인해 주세요.");if(state==null||state.getPosition()<0)throw new Exception("유튜브가 현재 시간을 제공하지 않아요.");return state;}
     private long position(PlaybackState state){long value=state.getPosition();if(state.getState()==PlaybackState.STATE_PLAYING&&state.getLastPositionUpdateTime()>0)value+=(long)((SystemClock.elapsedRealtime()-state.getLastPositionUpdateTime())*state.getPlaybackSpeed());return Math.max(0,value);}
     private void bind(String id,boolean shared)throws Exception{
-        prepare();if(browser==null||!browser.isConnected())throw new Exception(connectionError.isEmpty()?"유튜브 연결 중이에요. 잠시 후 다시 눌러주세요.":connectionError);
-        android.media.session.MediaSession.Token token = browser.getSessionToken();
-        if (token == null) throw new Exception("유튜브 재생 세션을 찾지 못했어요. 유튜브에서 영상을 재생해 주세요.");
-        MediaController found = controller != null && controller.getSessionToken().equals(token)
-            ? controller : new MediaController(context, token);
-        if(!"com.google.android.youtube".equals(found.getPackageName()))throw new Exception("유튜브 재생 연결을 확인할 수 없어요.");
+        MediaController found = findYouTube(id);
+        if (controller != null && controller.getSessionToken().equals(found.getSessionToken())) found = controller;
         String published=publishedId(found);
         if(published!=null&&!published.equals(id))throw new Exception("공유한 영상과 유튜브의 현재 영상이 달라요. 해당 영상을 다시 공유해 주세요.");
         if(published==null&&!shared)throw new Exception("영상 일치를 확인할 수 없어요. 유튜브에서 해당 영상을 다시 공유해 주세요.");
@@ -167,6 +183,7 @@ public final class YouTubeRemote {
         if(state.getState()!=PlaybackState.STATE_PLAYING&&(state.getActions()&PlaybackState.ACTION_PLAY)==0)throw new Exception("유튜브에서 영상을 먼저 재생해 주세요.");
         sequence=plan;start=plan.starts[0];end=plan.ends[0];completed=0;seekCommands=0;pauseCommands=0;playCommands=0;error="";acknowledged=false;active=true;awaitingPlay=state.getState()!=PlaybackState.STATE_PLAYING;
         observedController = controller;
+        sessionGone = false;
         observedController.registerCallback(playbackCallback, handler);
         // YouTube may recreate its player when resuming. A seek sent before that
         // recreation is lost, so wait for PLAYING before sending the first seek.
@@ -222,7 +239,7 @@ public final class YouTubeRemote {
     }
 
     private void step()throws Exception{
-        if(browser==null||!browser.isConnected())throw new Exception("유튜브 연결이 종료되어 반복을 중지했어요.");
+        if(sessionGone)throw new Exception("유튜브 재생 세션이 종료되어 반복을 중지했어요.");
         long now=SystemClock.elapsedRealtime();
         String glitch = transientProblem();
         if (glitch != null) {
@@ -308,9 +325,6 @@ public final class YouTubeRemote {
     }
     /** Problems YouTube often reports for a moment while buffering or reloading its player. */
     private String transientProblem() {
-        if (!controller.getSessionToken().equals(browser.getSessionToken())) {
-            return "유튜브 재생 세션이 바뀌어 반복을 중지했어요.";
-        }
         String current = identity(controller);
         if (!identity.equals(current)) {
             return current.isEmpty() ? "유튜브가 영상 정보를 보내지 않아 반복을 중지했어요."

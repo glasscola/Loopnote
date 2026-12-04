@@ -87,8 +87,8 @@ final class FloatingPanel {
     private void relayout(){if(!visible)return;try{windows.updateViewLayout(root,position);}catch(RuntimeException detached){visible=false;}}
     private void setExpanded(boolean value){expanded=value;expand.setText(value?"⌄":"⌃");expand.setContentDescription(value?"시간만 보기":"설정 펼치기");resize(true);js("setPanelExpanded("+value+")");}
     private void clamp(){android.util.DisplayMetrics m=new android.util.DisplayMetrics();windows.getDefaultDisplay().getMetrics(m);position.x=Math.max(0,Math.min(m.widthPixels-position.width,position.x));position.y=Math.max(dp(24),Math.min(m.heightPixels-position.height-dp(24),position.y));}
-    void show(){if(destroyed)return;updateSession();if(!visible){windows.addView(root,position);visible=true;web.onResume();}}
-    void hide(){if(visible){visible=false;try{windows.removeView(root);}catch(RuntimeException alreadyRemoved){}}}
+    void show(){if(destroyed)return;updateSession();if(!visible){windows.addView(root,position);visible=true;web.onResume();js("window.setPanelVisible&&setPanelVisible(true)");}}
+    void hide(){if(visible){visible=false;js("window.setPanelVisible&&setPanelVisible(false)");try{windows.removeView(root);}catch(RuntimeException alreadyRemoved){}}}
     void updateSession(){android.content.SharedPreferences p=app.getSharedPreferences("floating_session",0);long next=p.getLong("revision",0);if(next!=revision){revision=next;pending=p.getString("link",null);deliver();}}
     private void deliver(){if(ready&&pending!=null){String value=pending;pending=null;js("receiveFloatingYouTubeLink("+JSONObject.quote(value)+")");}}
     private boolean shared(String id) {
@@ -110,8 +110,9 @@ final class FloatingPanel {
                 case "collapsePanel":case "minimize":case "closePopup":main.post(collapse);break;
                 case "closeOverlay":case "retirePanel":main.post(close);break;
                 case "openSetup":external(new Intent(app,SetupActivity.class));break;
+                case "openNotificationAccess":main.post(()->{collapse.run();SetupActivity.openNotificationAccess(app);});break;
                 case "logError":ErrorLog.add(app,"화면",d.optString("message"));break;
-                case "appInfo":result=new JSONObject().put("version",ErrorLog.versionName(app)).put("errors",ErrorLog.count(app));break;
+                case "appInfo":result=new JSONObject().put("version",ErrorLog.versionName(app)).put("errors",ErrorLog.count(app)).put("access",YouTubeRemote.hasAccess(app));break;
                 case "copyErrorLog":copyErrorLog(app);break;
                 case "openYoutube":Uri uri=Uri.parse(d.optString("url"));String host=uri.getHost();if(!"https".equals(uri.getScheme())||!("www.youtube.com".equals(host)||"youtube.com".equals(host)||"youtu.be".equals(host)))throw new Exception("YouTube 링크를 확인해 주세요.");external(new Intent(Intent.ACTION_VIEW,uri).setPackage("com.google.android.youtube"));break;
                 case "playing":case "stopped":case "closeMini":break;
