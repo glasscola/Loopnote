@@ -180,8 +180,9 @@ public class MainActivity extends Activity {
                         case "retirePanel":if(isSharePopup())web.post(()->finish());break;
                         case "showBubble":web.post(()->startActivity(new Intent(MainActivity.this,ShareEntryActivity.class)));break;
                         case "openSetup":web.post(()->startActivity(new Intent(MainActivity.this,SetupActivity.class)));break;
+                        case "openNotificationAccess":web.post(()->SetupActivity.openNotificationAccess(MainActivity.this));break;
                         case "logError":ErrorLog.add(MainActivity.this,"화면",data.optString("message"));break;
-                        case "appInfo":result=new JSONObject().put("version",ErrorLog.versionName(MainActivity.this)).put("errors",ErrorLog.count(MainActivity.this)).put("backup",!isSharePopup());break;
+                        case "appInfo":result=new JSONObject().put("version",ErrorLog.versionName(MainActivity.this)).put("errors",ErrorLog.count(MainActivity.this)).put("backup",!isSharePopup()).put("access",YouTubeRemote.hasAccess(MainActivity.this));break;
                         case "copyErrorLog":FloatingPanel.copyErrorLog(MainActivity.this);break;
                         case "exportBackup":if(isSharePopup())throw new Exception("앱을 직접 열어 백업해 주세요.");String json=data.getString("json"),name=data.getString("name");web.post(()->startExport(json,name));break;
                         case "importBackup":if(isSharePopup())throw new Exception("앱을 직접 열어 가져와 주세요.");web.post(()->startImport());break;
@@ -295,7 +296,8 @@ public class MainActivity extends Activity {
     }
     @Override public void onPictureInPictureModeChanged(boolean pip,Configuration config){super.onPictureInPictureModeChanged(pip,config);wasPip=pip||wasPip;if(floatingBar!=null)floatingBar.setVisibility(pip?View.GONE:View.VISIBLE);js("window.onNativePip&&onNativePip("+pip+")");if(isSharePopup())bubbleCommand(pip?FloatingBubbleService.ACTION_SHOW:FloatingBubbleService.ACTION_HIDE);}
     @Override protected void onStop(){super.onStop();if(isSharePopup()&&!closingOverlay)bubbleCommand(FloatingBubbleService.ACTION_SHOW);}
-    @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();if(!isInPictureInPictureMode()){wasPip=false;if(isSharePopup()){configurePopupWindow();readFloatingSession();bubbleCommand(FloatingBubbleService.ACTION_HIDE);}else if(ready)js("window.onNativeResume&&onNativeResume()");}}
+    @Override protected void onPause(){super.onPause();if(!isInPictureInPictureMode())js("window.setPanelVisible&&setPanelVisible(false)");}
+    @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();js("window.setPanelVisible&&setPanelVisible(true)");if(!isInPictureInPictureMode()){wasPip=false;if(isSharePopup()){configurePopupWindow();readFloatingSession();bubbleCommand(FloatingBubbleService.ACTION_HIDE);}else if(ready)js("window.onNativeResume&&onNativeResume()");}}
     @Override protected void onPostResume(){super.onPostResume();if(isSharePopup()&&web!=null)getWindow().getDecorView().post(()->configurePopupWindow());}
     @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);if(isSharePopup()&&!isInPictureInPictureMode()){popupConfigured=false;configurePopupWindow();}}
     private boolean isSharedVideo(String id){String link=getSharedPreferences("floating_session",MODE_PRIVATE).getString("link","");return isSharePopup()&&id.equals(FloatingBubbleService.sharedVideoId(link));}
