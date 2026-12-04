@@ -111,6 +111,7 @@ final class FloatingPanel {
                 case "closeOverlay":case "retirePanel":main.post(close);break;
                 case "openSetup":external(new Intent(app,SetupActivity.class));break;
                 case "openNotificationAccess":main.post(()->{collapse.run();SetupActivity.openNotificationAccess(app);});break;
+                case "openAppDetails":main.post(()->{collapse.run();SetupActivity.openAppDetails(app);});break;
                 case "logError":ErrorLog.add(app,"화면",d.optString("message"));break;
                 case "appInfo":result=new JSONObject().put("version",ErrorLog.versionName(app)).put("errors",ErrorLog.count(app)).put("access",YouTubeRemote.hasAccess(app));break;
                 case "copyErrorLog":copyErrorLog(app);break;
@@ -122,7 +123,7 @@ final class FloatingPanel {
     private void failed(String action,long id,Exception e){ErrorLog.add(app,action,e.getMessage());if(id>=0)reply(id,null,e.getMessage());}
     static String actionOf(WebMessage message){try{return new JSONObject(message.getData()).optString("action","요청");}catch(Exception e){return "요청";}}
     static void copyErrorLog(Context context){android.content.ClipboardManager clip=(android.content.ClipboardManager)context.getSystemService(Context.CLIPBOARD_SERVICE);clip.setPrimaryClip(android.content.ClipData.newPlainText("Loopnote 오류 기록",ErrorLog.text(context)));}
-    private void external(Intent i){main.post(()->{collapse.run();app.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));});}
+    private void external(Intent i){main.post(()->{collapse.run();try{app.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}catch(Exception missing){ErrorLog.add(app,"화면 열기",missing.getMessage());android.widget.Toast.makeText(app,"화면을 열지 못했어요.",android.widget.Toast.LENGTH_SHORT).show();}});}
     private void reply(long id,Object result,String error){main.post(()->{if(destroyed||bridge==null)return;try{JSONObject v=new JSONObject().put("id",id).put("result",result==null?JSONObject.NULL:result);if(error!=null)v.put("error",error);bridge.postMessage(new WebMessage(v.toString()));}catch(Exception ignored){}});}
     private String asset(String name)throws Exception{try(InputStream in=app.getAssets().open(name);ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toString(StandardCharsets.UTF_8.name());}}
     private void js(String code){if(!destroyed)web.evaluateJavascript(code,null);}

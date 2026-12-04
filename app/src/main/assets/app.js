@@ -413,7 +413,7 @@ let accessAsked=false;
 function askAccess(message){
  if(accessAsked||!nativeAvailable||$('#actionDialog').open||!/알림 접근/.test(String(message||'')))return;
  accessAsked=true;
- showActions('알림 접근을 켜 주세요',[{label:'알림 접근 설정 열기',run:()=>native('openNotificationAccess')},{label:'나중에',run:()=>{}}]);
+ showActions('알림 접근을 켜 주세요',[{label:'알림 접근 설정 열기',run:()=>native('openNotificationAccess')},{label:'스위치가 회색이면: 앱 정보 → ⋮ → 제한된 설정 허용',run:()=>native('openAppDetails')},{label:'나중에',run:()=>{}}]);
 }
 // Only ask YouTube for its position while Loopnote is on screen. Polling while
 // hidden kept touching YouTube's session in the background for no reason.
@@ -489,8 +489,9 @@ window.receiveFloatingYouTubeLink=async value=>{
  }
  return opened;
 };
-function showActions(title,actions){const d=$('#actionDialog');d.innerHTML=`<div class="dialog-head"><h2>${esc(title)}</h2><button class="icon-button" data-action="closeActions" aria-label="닫기">${icon('close')}</button></div>`;for(const action of actions){const b=document.createElement('button');b.className='dialog-action'+(action.danger?' danger':'');b.textContent=action.label;b.onclick=()=>{d.close();action.run();};d.appendChild(b);}d.showModal();}
-function askText(title,value,onSave){const d=$('#actionDialog');d.innerHTML=`<form id="renameForm"><div class="dialog-head"><h2>${esc(title)}</h2><button type="button" class="icon-button" data-action="closeActions" aria-label="닫기">${icon('close')}</button></div><input id="renameInput" maxlength="160" style="width:100%;padding:13px;margin:18px 0" value="${esc(value)}" required><button class="button primary full" type="submit">저장</button></form>`;$('#renameForm').onsubmit=e=>{e.preventDefault();const text=$('#renameInput').value.trim();if(!text)return;d.close();onSave(text);};d.showModal();$('#renameInput').focus();}
+function fitDialog(){if(floatingPanel&&!document.body.classList.contains('expanded'))setExpanded(true);}
+function showActions(title,actions){fitDialog();const d=$('#actionDialog');d.innerHTML=`<div class="dialog-head"><h2>${esc(title)}</h2><button class="icon-button" data-action="closeActions" aria-label="닫기">${icon('close')}</button></div>`;for(const action of actions){const b=document.createElement('button');b.className='dialog-action'+(action.danger?' danger':'');b.textContent=action.label;b.onclick=()=>{d.close();action.run();};d.appendChild(b);}d.showModal();}
+function askText(title,value,onSave){fitDialog();const d=$('#actionDialog');d.innerHTML=`<form id="renameForm"><div class="dialog-head"><h2>${esc(title)}</h2><button type="button" class="icon-button" data-action="closeActions" aria-label="닫기">${icon('close')}</button></div><input id="renameInput" maxlength="160" style="width:100%;padding:13px;margin:18px 0" value="${esc(value)}" required><button class="button primary full" type="submit">저장</button></form>`;$('#renameForm').onsubmit=e=>{e.preventDefault();const text=$('#renameInput').value.trim();if(!text)return;d.close();onSave(text);};d.showModal();$('#renameInput').focus();}
 async function selectBookmark(videoId,id){if(!await receiveLink('https://youtu.be/'+videoId,true))return;const video=getVideo(videoId);if(!video?.loops.some(l=>l.id===id))return toast('이 영상의 북마크를 다시 확인해 주세요.');openEditor(videoId,id);setExpanded(true);}
 function refreshBookmarks(videoId){renderHome();if(editorOpen&&current?.id===videoId)renderPresets();if(detailId===videoId)showDetail(videoId);}
 
@@ -737,6 +738,7 @@ async function initialize(){
 // ---- Settings, backup and error log ----
 let backupBusy=false;
 async function openSettings(){
+ fitDialog();
  const info=await native('appInfo')||{};
  const d=$('#actionDialog');
  d.innerHTML=`<div class="dialog-head"><h2>설정</h2><button class="icon-button" data-action="closeActions" aria-label="닫기">${icon('close')}</button></div>

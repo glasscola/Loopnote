@@ -51,6 +51,8 @@ public final class SetupActivity extends Activity {
         add(access,text("재생 중인 유튜브를 찾아 구간으로 이동시키는 데 필요해요. 알림 내용은 읽거나 저장하지 않아요. 설정 목록에서 ‘Loopnote’를 켜 주세요.",13,muted,false),9,12);
         accessStatus=text("상태 확인 중…",13,mint,true);access.addView(accessStatus);
         Button accessButton=button("알림 접근 설정 열기",false);add(access,accessButton,10,0);accessButton.setOnClickListener(view->openNotificationAccess(this));
+        add(access,text("스위치가 회색이거나 ‘제한된 설정’이라고 나오면: 아래 버튼으로 앱 정보를 연 뒤 오른쪽 위 ⋮ → ‘제한된 설정 허용’을 누르고 다시 켜 주세요. (웹에서 받은 APK라 Android가 막아 둔 거예요.)",12,muted,false),12,0);
+        Button restricted=button("앱 정보 열기 (제한된 설정 허용)",false);add(access,restricted,6,0);restricted.setOnClickListener(view->openAppSettings());
         start=button("설정 완료 · 앱 시작",true);add(root,start,24,0);start.setOnClickListener(view->complete());
         add(root,text("앱 안의 설정 버튼에서 이 화면을 다시 열 수 있어요. 저장소 설정에서는 ‘데이터 삭제’를 누르면 저장 구간도 지워집니다.",11,muted,false),14,0);
         updatePermission();checkStorage();
@@ -60,7 +62,7 @@ public final class SetupActivity extends Activity {
     private Button button(String label,boolean primary){Button view=new Button(this);view.setText(label);view.setAllCaps(false);view.setTextSize(14);view.setMinHeight(dp(48));view.setPadding(dp(12),dp(4),dp(12),dp(4));view.setTextColor(primary?Color.rgb(255,255,255):mint);GradientDrawable shape=new GradientDrawable();shape.setColor(primary?mint:Color.rgb(234,241,255));shape.setCornerRadius(dp(10));view.setBackground(shape);return view;}
     private void add(LinearLayout parent,View child,int top,int bottom){LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(top);params.bottomMargin=dp(bottom);parent.addView(child,params);}
     private void updatePermission(){if(overlayStatus==null)return;boolean allowed=Settings.canDrawOverlays(this);overlayStatus.setText(allowed?"✓ 표시 허용됨":"설정 필요 · 아직 허용되지 않았어요");boolean listening=YouTubeRemote.hasAccess(this);accessStatus.setText(listening?"✓ 알림 접근 허용됨":"설정 필요 · 허용하지 않으면 유튜브를 찾지 못해요");accessStatus.setTextColor(listening?mint:Color.rgb(166,41,58));updateStart();}
-    private void updateStart(){if(start!=null){start.setEnabled(storageOk&&Settings.canDrawOverlays(this)&&YouTubeRemote.hasAccess(this));start.setAlpha(start.isEnabled()?1f:.45f);}}
+    private void updateStart(){if(start!=null){start.setEnabled(storageOk&&Settings.canDrawOverlays(this));start.setAlpha(start.isEnabled()?1f:.45f);}}
     private void checkStorage(){if(checking)return;checking=true;retry.setEnabled(false);storageStatus.setText("저장 기능 점검 중…");worker.execute(()->{
         boolean success=false;String error="";SharedPreferences preferences=getSharedPreferences("MainActivity",MODE_PRIVATE);String key="setup_probe_"+UUID.randomUUID(),value=UUID.randomUUID().toString();
         try{success=preferences.edit().putString(key,value).commit()&&value.equals(preferences.getString(key,null));if(!success)error="쓰기 또는 읽기에 실패했어요.";}catch(Exception problem){error=problem.getMessage();}finally{try{preferences.edit().remove(key).commit();}catch(Exception ignored){}}
@@ -76,6 +78,7 @@ public final class SetupActivity extends Activity {
         }
         try{context.startActivity(list);}catch(Exception error){Toast.makeText(context,"기기 설정에서 ‘알림 접근’ 또는 ‘기기 및 앱 알림’을 찾아 Loopnote를 켜 주세요.",Toast.LENGTH_LONG).show();}
     }
+    static void openAppDetails(Context context){try{context.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+context.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}catch(Exception error){Toast.makeText(context,"앱 정보를 열지 못했어요.",Toast.LENGTH_LONG).show();}}
     private void openAppSettings(){try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}catch(Exception error){Toast.makeText(this,"앱 설정을 열지 못했어요.",Toast.LENGTH_LONG).show();}}
     private void complete(){if(!getSharedPreferences("onboarding",MODE_PRIVATE).edit().putBoolean("complete_v4",true).commit()){Toast.makeText(this,"시작 설정을 저장하지 못했어요.",Toast.LENGTH_LONG).show();return;}startActivity(new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));finish();}
     @Override protected void onResume(){super.onResume();updatePermission();}
