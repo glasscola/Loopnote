@@ -45,11 +45,11 @@ public final class FloatingBubbleService extends Service {
     @Override public void onCreate(){
         super.onCreate();isRunning=true;windows=(WindowManager)getSystemService(WINDOW_SERVICE);updateBounds();
         NotificationManager notices=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
-        notices.createNotificationChannel(new NotificationChannel("floating_controls","떠 있는 Loopnote 아이콘",NotificationManager.IMPORTANCE_LOW));
+        notices.createNotificationChannel(new NotificationChannel("floating_controls","떠 있는 유튜브구간반복 아이콘",NotificationManager.IMPORTANCE_LOW));
         Intent open=new Intent(this,FloatingBubbleService.class).setAction(ACTION_OPEN);
         PendingIntent openAction=PendingIntent.getService(this,31,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stopAction=PendingIntent.getService(this,32,new Intent(this,FloatingBubbleService.class).setAction(ACTION_STOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        Notification notice=new Notification.Builder(this,"floating_controls").setSmallIcon(R.drawable.ic_loopnote).setContentTitle("Loopnote 아이콘 표시 중")
+        Notification notice=new Notification.Builder(this,"floating_controls").setSmallIcon(R.drawable.ic_loopnote).setContentTitle("유튜브구간반복 아이콘 표시 중")
             .setContentText("아이콘을 눌러 앱 창을 열거나 길게 눌러 종료하세요.").setContentIntent(openAction).setOngoing(true)
             .addAction(new Notification.Action.Builder(null,"종료",stopAction).build()).build();
         if(Build.VERSION.SDK_INT>=34)startForeground(NOTICE,notice,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);else startForeground(NOTICE,notice);
@@ -95,7 +95,7 @@ public final class FloatingBubbleService extends Service {
     private void createBubble(){
         ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.ic_loopnote);icon.setPadding(dp(6),dp(6),dp(6),dp(6));
         GradientDrawable background=new GradientDrawable();background.setColor(Color.rgb(245,247,251));background.setShape(GradientDrawable.OVAL);background.setStroke(dp(1),Color.rgb(113,155,245));
-        icon.setBackground(background);icon.setElevation(dp(8));icon.setContentDescription("Loopnote 열기. 드래그로 이동, 길게 눌러 종료");
+        icon.setBackground(background);icon.setElevation(dp(8));icon.setContentDescription("유튜브구간반복 열기. 드래그로 이동, 길게 눌러 종료");
         icon.setOnClickListener(view->openPanel());
         bubble=icon;
         position=new WindowManager.LayoutParams(dp(58),dp(58),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -133,7 +133,7 @@ public final class FloatingBubbleService extends Service {
             if(panel==null)panel=new FloatingPanel(this,
                 ()->{if(panel!=null)panel.hide();show();},
                 ()->stopSession(),
-                ()->{panel=null;show();Toast.makeText(this,"Loopnote 창을 다시 열어 주세요.",Toast.LENGTH_SHORT).show();});
+                ()->{panel=null;show();Toast.makeText(this,"유튜브구간반복 창을 다시 열어 주세요.",Toast.LENGTH_SHORT).show();});
             hide();panel.show();
         }
         catch(Exception error){

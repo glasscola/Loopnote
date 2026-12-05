@@ -1,22 +1,22 @@
-# Loopnote
+# 유튜브구간반복
 
 유튜브에서 공유한 영상을 작은 창으로 설정하고, 원하는 구간을 반복하는 Android 앱입니다.
 
 ## 다운로드
 
-- [Loopnote v10 APK](https://github.com/glasscola/Loopnote/releases/download/v10/Loopnote-v10.apk)
-- [v10 릴리스](https://github.com/glasscola/Loopnote/releases/tag/v10)
+- [유튜브구간반복 v11 APK](https://github.com/glasscola/Loopnote/releases/download/v11/YouTube-Loop-v11.apk)
+- [v11 릴리스](https://github.com/glasscola/Loopnote/releases/tag/v11)
 - [모든 릴리스](https://github.com/glasscola/Loopnote/releases)
 
 Android 8.0(API 26) 이상이 필요합니다. 설치 후 앱을 한 번 실행하여 ‘다른 앱 위에 표시’와 ‘알림 접근’을 허용하고 저장 점검을 완료하세요.
 
-웹에서 받은 APK는 Android 13 이상에서 알림 접근 스위치가 회색으로 막힐 수 있습니다(‘제한된 설정’). 이때는 **설정 → 앱 → Loopnote → 오른쪽 위 ⋮ → 제한된 설정 허용**을 누른 뒤 다시 켜세요. 시작 설정 화면의 **앱 정보 열기** 버튼으로 바로 갈 수 있습니다.
+웹에서 받은 APK는 Android 13 이상에서 알림 접근 스위치가 회색으로 막힐 수 있습니다(‘제한된 설정’). 이때는 **설정 → 앱 → 유튜브구간반복 → 오른쪽 위 ⋮ → 제한된 설정 허용**을 누른 뒤 다시 켜세요. 시작 설정 화면의 **앱 정보 열기** 버튼으로 바로 갈 수 있습니다.
 
 ![알림 접근 설정](docs/images/notification-access.png) 기기·YouTube 버전에 따라 연결 지원 여부가 다릅니다.
 
 ## 사용 방법
 
-1. 유튜브에서 반복할 영상을 재생하고 **공유 → 더보기 → Loopnote**를 선택합니다.
+1. 유튜브에서 반복할 영상을 재생하고 **공유 → 더보기 → 유튜브구간반복**를 선택합니다.
 2. 작은 창은 이 영상에 저장한 구간이 있는지에 따라 달라집니다.
    - **저장한 구간이 있으면** 작은 창에 구간 버튼이 바로 보입니다. 듣고 싶은 **순서대로** 누르면 번호가 붙고, 옆의 **반복**을 누르면 그 순서대로 재생합니다(C, A 순으로 누르면 C → A → C → A).
    - **저장한 구간이 없으면** 듣다가 **시작점 찍기**를 누르고, 원하는 끝에서 **끝 찍고 반복**을 누릅니다. 구간은 자동으로 저장되고 시간 범위가 이름이 됩니다. 시간을 알고 있다면 **시간 입력**으로 넣을 수 있습니다.
@@ -41,7 +41,7 @@ Android 8.0(API 26) 이상이 필요합니다. 설치 후 앱을 한 번 실행�
 
 ## 동작 방식과 한계
 
-유튜브가 재생 중에 알리는 Android MediaSession을 찾아 원본 재생을 제어합니다. 별도 플레이어를 실행하지 않습니다. 다른 앱의 재생 세션 목록은 ‘알림 접근’을 허용한 앱만 볼 수 있어 이 권한이 필요합니다. v5까지는 YouTube의 MediaBrowserService에 직접 연결했는데, 최신 YouTube가 연결을 거부해 감지가 안 되고 재연결 시도 때문에 백그라운드 재생이 끊길 수 있었습니다. v6부터는 YouTube 서비스에 연결하지 않으며, Loopnote 창이 화면에 있을 때만 재생 위치를 확인합니다.
+유튜브가 재생 중에 알리는 Android MediaSession을 찾아 원본 재생을 제어합니다. 별도 플레이어를 실행하지 않습니다. 다른 앱의 재생 세션 목록은 ‘알림 접근’을 허용한 앱만 볼 수 있어 이 권한이 필요합니다. v5까지는 YouTube의 MediaBrowserService에 직접 연결했는데, 최신 YouTube가 연결을 거부해 감지가 안 되고 재연결 시도 때문에 백그라운드 재생이 끊길 수 있었습니다. v6부터는 YouTube 서비스에 연결하지 않으며, 유튜브구간반복 창이 화면에 있을 때만 재생 위치를 확인합니다.
 
 0.1초는 **설정 단위**입니다. 원본 유튜브의 비동기 탐색·위치 보고 때문에 실제 끝 위치에 차이나 구간 사이의 짧은 간격이 생길 수 있습니다. 영상 ID를 공개하지 않는 세션의 원본 일치 판별에도 한계가 있습니다. 영상을 바꿀 때는 해당 영상에서 다시 공유하세요.
 
@@ -70,7 +70,7 @@ New-Item -ItemType Directory -Force dist | Out-Null
   -AndroidJar "$env:ANDROID_HOME\platforms\android-34\android.jar" `
   -BuildTools "$env:ANDROID_HOME\build-tools\34.0.0" `
   -BuildRoot ".\build-local" `
-  -OutputApk ".\dist\Loopnote-local.apk"
+  -OutputApk ".\dist\YouTube-Loop-local.apk"
 ```
 
 빌드 스크립트는 처음 실행하면 로컬 개발용 서명 키를 생성합니다. 공식 배포 서명 키는 저장소에 포함하지 않습니다. 직접 빌드한 APK는 공식 APK와 서명이 달라 업데이트 설치가 호환되지 않을 수 있습니다.
@@ -80,6 +80,8 @@ New-Item -ItemType Directory -Force dist | Out-Null
 ```sh
 node --test tests/*.test.cjs
 ```
+
+v11에서는 단위 검사 27개를 통과했습니다. Android 14 에뮬레이터에서 v10 위에 업데이트한 뒤 기존 저장 구간, 새 앱 이름, 공유 목록에서 작은 창 열기를 확인했습니다. 화면 너비 약 293dp와 글자 크기 130%에서도 보관함의 제목과 링크 추가 버튼이 한 줄씩 표시됩니다.
 
 v10 단위 검사 27개가 통과했습니다. 신규 검사에서는 시간 변경을 저장하기 전과 저장에 실패했을 때 재생 명령을 보내지 않는 동작, 저장 도중 화면을 바꿨을 때 다른 영상에 선택을 적용하지 않는 동작을 확인했습니다.
 

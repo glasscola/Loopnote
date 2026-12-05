@@ -22,7 +22,7 @@ public final class ShareEntryActivity extends Activity {
             .setMessage("작은 창을 열려면 ‘다른 앱 위에 표시’를 허용해 주세요.")
             .setPositiveButton("설정으로 이동",(dialog,which)->{
                 try{settingsOpened=true;startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}
-                catch(Exception error){Toast.makeText(this,"기기 설정에서 Loopnote의 ‘다른 앱 위에 표시’를 허용해 주세요.",Toast.LENGTH_LONG).show();finish();}
+                catch(Exception error){Toast.makeText(this,"기기 설정에서 유튜브구간반복의 ‘다른 앱 위에 표시’를 허용해 주세요.",Toast.LENGTH_LONG).show();finish();}
             }).setNegativeButton("취소",(dialog,which)->finish()).setOnCancelListener(dialog->finish()).show();
     }
     @Override protected void onResume(){super.onResume();if(settingsOpened&&!completed){if(Settings.canDrawOverlays(this))startBubble();else{Toast.makeText(this,"아이콘 표시 권한이 허용되지 않았어요. 다시 공유하면 설정할 수 있어요.",Toast.LENGTH_LONG).show();finish();}}}

@@ -67,10 +67,10 @@ final class FloatingPanel {
         TextView grip=new TextView(ui);grip.setText("이동");grip.setContentDescription("누른 채로 끌어 창 이동");grip.setTextColor(Color.rgb(75,111,159));grip.setGravity(Gravity.CENTER_VERTICAL);bar.addView(grip,new LinearLayout.LayoutParams(0,dp(40),1));
         expand=headerButton("구간 목록","구간 목록 열기",13);expand.setTypeface(null,android.graphics.Typeface.BOLD);bar.addView(expand,new LinearLayout.LayoutParams(dp(96),dp(40)));expand.setOnClickListener(v->{if(ready)js("window.onHeaderExpand&&onHeaderExpand()");else setExpanded(!expanded);});
         Button min=headerButton("—","아이콘으로 접기",18);bar.addView(min,new LinearLayout.LayoutParams(dp(42),dp(40)));min.setOnClickListener(v->js("minimizeFloatingPanel()"));
-        Button x=headerButton("×","Loopnote 아이콘과 창 종료",23);bar.addView(x,new LinearLayout.LayoutParams(dp(42),dp(40)));x.setOnClickListener(v->js("closeFloatingPanel()"));
+        Button x=headerButton("×","유튜브구간반복 아이콘과 창 종료",23);bar.addView(x,new LinearLayout.LayoutParams(dp(42),dp(40)));x.setOnClickListener(v->js("closeFloatingPanel()"));
         root.addView(bar,new FrameLayout.LayoutParams(-1,dp(40)));
         position=new WindowManager.LayoutParams(1,1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
-        position.gravity=Gravity.TOP|Gravity.LEFT;position.softInputMode=WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;position.setTitle("Loopnote 시간 설정");resize(true);
+        position.gravity=Gravity.TOP|Gravity.LEFT;position.softInputMode=WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;position.setTitle("유튜브구간반복 시간 설정");resize(true);
         View.OnTouchListener drag=new View.OnTouchListener(){float dx,dy;int x,y;public boolean onTouch(View v,MotionEvent e){switch(e.getActionMasked()){case MotionEvent.ACTION_DOWN:dx=e.getRawX();dy=e.getRawY();x=position.x;y=position.y;return true;case MotionEvent.ACTION_MOVE:position.x=x+Math.round(e.getRawX()-dx);position.y=y+Math.round(e.getRawY()-dy);clamp();relayout();return true;case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:return true;}return false;}};
         grip.setOnTouchListener(drag);bar.setOnTouchListener(drag);
         web.setOnKeyListener((v,key,e)->{if(key==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)js("onFloatingBack()");return true;}return false;});
@@ -128,7 +128,7 @@ final class FloatingPanel {
         }catch(Exception e){failed(actionOf(message),id,e);}}});web.postWebMessage(new WebMessage(token,new WebMessagePort[]{ports[1]}),Uri.parse(ORIGIN));}
     private void failed(String action,long id,Exception e){ErrorLog.add(app,action,e.getMessage());if(id>=0)reply(id,null,e.getMessage());}
     static String actionOf(WebMessage message){try{return new JSONObject(message.getData()).optString("action","요청");}catch(Exception e){return "요청";}}
-    static void copyErrorLog(Context context){android.content.ClipboardManager clip=(android.content.ClipboardManager)context.getSystemService(Context.CLIPBOARD_SERVICE);clip.setPrimaryClip(android.content.ClipData.newPlainText("Loopnote 오류 기록",ErrorLog.text(context)));}
+    static void copyErrorLog(Context context){android.content.ClipboardManager clip=(android.content.ClipboardManager)context.getSystemService(Context.CLIPBOARD_SERVICE);clip.setPrimaryClip(android.content.ClipData.newPlainText("유튜브구간반복 오류 기록",ErrorLog.text(context)));}
     private void external(Intent i){main.post(()->{collapse.run();try{app.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}catch(Exception missing){ErrorLog.add(app,"화면 열기",missing.getMessage());android.widget.Toast.makeText(app,"화면을 열지 못했어요.",android.widget.Toast.LENGTH_SHORT).show();}});}
     private void reply(long id,Object result,String error){main.post(()->{if(destroyed||bridge==null)return;try{JSONObject v=new JSONObject().put("id",id).put("result",result==null?JSONObject.NULL:result);if(error!=null)v.put("error",error);bridge.postMessage(new WebMessage(v.toString()));}catch(Exception ignored){}});}
     private String asset(String name)throws Exception{try(InputStream in=app.getAssets().open(name);ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toString(StandardCharsets.UTF_8.name());}}

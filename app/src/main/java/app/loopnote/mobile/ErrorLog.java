@@ -50,7 +50,7 @@ final class ErrorLog {
 
     static synchronized String text(Context context) {
         StringBuilder out = new StringBuilder();
-        out.append("Loopnote ").append(versionName(context))
+        out.append("유튜브구간반복 ").append(versionName(context))
            .append(" · Android ").append(Build.VERSION.RELEASE)
            .append(" · ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
         try {

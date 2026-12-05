@@ -78,8 +78,8 @@ svg {
 
 .topbar, .page { max-width: 600px; margin-inline: auto; padding-inline: 16px; }
 .topbar { display: flex; align-items: center; gap: 4px; min-height: 70px; }
-.topbar h1 { margin: 0 auto 0 0; font-size: 23px; letter-spacing: -.04em; }
-.topbar > .button { margin-left: 2px; }
+.topbar h1 { margin: 0 auto 0 0; font-size: 23px; letter-spacing: -.04em; white-space: nowrap; }
+.topbar > .button { flex-shrink: 0; margin-left: 2px; white-space: nowrap; }
 .page { padding-block: 4px 16px; }
 .video-card {
   display: flex;
@@ -402,6 +402,7 @@ dialog::backdrop { background: #143c653e; }
   font-size: 12px;
   font-weight: 600;
 }
+#toastMessage { min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
 .toast #undoDelete { min-height: 34px; padding: 4px 8px; border-radius: 8px; background: white; color: var(--blue-dark); white-space: nowrap; }
 .mini-player { position: fixed; z-index: 30; right: 12px; bottom: 12px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: white; }
 .mini-player span { display: block; color: var(--muted); }
@@ -416,7 +417,7 @@ dialog::backdrop { background: #143c653e; }
 .detail-title-row { margin-top: 10px; }
 
 /* v5: settings dialog */
-.settings-version { margin: 10px 0 4px; color: var(--muted); font-size: 13px; }
+.settings-version { margin: 10px 0 4px; color: var(--muted); font-size: 13px; word-break: keep-all; overflow-wrap: anywhere; }
 .dialog-action small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
 .card-title + .card-meta strong { font-size: 14px; font-weight: 600; color: var(--muted); }
 
@@ -432,7 +433,7 @@ dialog::backdrop { background: #143c653e; }
 .floating-panel.expanded:not(.bookmark-view) #editorBack { display: inline-flex; align-self: flex-start; margin: 0 0 4px -6px; }
 .quick-bar { flex-direction: column; gap: 9px; padding: 4px 2px 0; }
 .quick-status { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 28px; }
-#quickStatus { min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
+#quickStatus { min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.35; font-weight: 600; word-break: keep-all; overflow-wrap: anywhere; }
 #quickStatus:not(.error) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 #quickStatus.active { color: var(--blue-dark); }
 #quickStatus.error { color: var(--danger); white-space: normal; font-size: 12px; line-height: 1.3; }
@@ -472,4 +473,7 @@ dialog::backdrop { background: #143c653e; }
   .sequence-row .sequence-order { flex-basis: 100%; }
   .sequence-picker { margin-left: auto; }
   .topbar, .page { padding-inline: 10px; }
+  .topbar { flex-wrap: wrap; padding-block: 6px; }
+  .topbar h1 { font-size: 20px; }
+  .topbar > .button { margin-left: auto; padding-inline: 8px; }
 }

@@ -215,7 +215,7 @@ function setBookmarkView(visible) {
 
 function openBookmarks() {
  if (!current || !editorOpen) return;
- if (sourceChanged) return toast('현재 유튜브 영상에서 공유 → Loopnote로 열어 주세요.');
+ if (sourceChanged) return toast('현재 유튜브 영상에서 공유 → 유튜브구간반복으로 열어 주세요.');
  setExpanded(true);
  setBookmarkView(true);
 }
@@ -256,7 +256,7 @@ async function repeatBookmarks(videoId, inLibrary) {
       (inLibrary ? detailId !== videoId : current !== video)) return;
   if (inLibrary) {
    if (!nativeAvailable) return toast('Android 앱에서 유튜브를 열어 주세요.');
-   showActions('유튜브에서 공유 → Loopnote로 연 뒤 구간을 누르세요.', [
+   showActions('유튜브에서 공유 → 유튜브구간반복으로 연 뒤 구간을 누르세요.', [
     {label:'유튜브 열기', run:()=>native('openYoutube',{url:'https://www.youtube.com/watch?v='+videoId})}
    ]);
    return;
@@ -356,7 +356,7 @@ function rememberTitle(snapshot){
 function applyRemote(snapshot){rememberTitle(snapshot);remoteSnapshot=snapshot;playbackMessage='';playerReady=true;playing=snapshot.playing;engine.active=snapshot.active;loadedDuration=snapshot.durationMs/1000;$('#livePosition').textContent=C.fmt(Math.round(snapshot.positionMs/100));$('#playerStatus').textContent=snapshot.error||(snapshot.active&&!snapshot.confirmed?'유튜브 이동 응답 확인 중':snapshot.active&&!snapshot.playing?'유튜브 일시정지 · 반복 대기':snapshot.active?`유튜브 반복 중 · ${snapshot.completed}회 완료`:snapshot.completed>0?`${snapshot.completed}회 완료`:'준비됨');renderSettings();}
 async function startLoop(){
  if(starting)return;
- if(sourceChanged)return toast('현재 유튜브 영상에서 공유 → Loopnote로 열어 주세요.');
+ if(sourceChanged)return toast('현재 유튜브 영상에서 공유 → 유튜브구간반복으로 열어 주세요.');
  // Small window, typed times: save the range right away and play it like any chip.
  if(floatingPanel&&quickManual&&!engine.active&&!document.body.classList.contains('expanded')){
   const error=C.validate(draft,loadedDuration);if(error)return toast(error);
@@ -450,7 +450,7 @@ function renderQuick(){
  if(state==='manual')return;
  const problem=playbackMessage&&!/^반복을 껐어요|^설정을 바꿨어요/.test(playbackMessage)?playbackMessage:(!engine.active&&remoteSnapshot?.error)||'';
  let text='',links=[],buttons='',active=false,error=false,chips=false,ready=true,nudge='';
- if(state==='source'){text='현재 유튜브 영상에서 공유 → Loopnote로 다시 열어 주세요.';error=true;}
+ if(state==='source'){text='현재 유튜브 영상에서 공유 → 유튜브구간반복으로 다시 열어 주세요.';error=true;}
  else if(state==='looping'){
   active=true;
   const run=runningHere(),done=remoteSnapshot?.completed||0;
@@ -616,14 +616,14 @@ function overlayNewLoop(){
  captureDraft();const now=nowTicks();selectedId=null;draft=newDraft(now===null?600:now);
  syncForm();setBookmarkView(false);$('.editor-layout').scrollTop=0;
 }
-// Without notification access Loopnote cannot see YouTube's session: offer the switch once per screen.
+// Without notification access the app cannot see YouTube's session: offer the switch once per screen.
 let accessAsked=false;
 function askAccess(message){
  if(accessAsked||!nativeAvailable||$('#actionDialog').open||!/알림 접근/.test(String(message||'')))return;
  accessAsked=true;
  showActions('알림 접근을 켜 주세요',[{label:'알림 접근 설정 열기',run:()=>native('openNotificationAccess')},{label:'스위치가 회색이면: 앱 정보 → ⋮ → 제한된 설정 허용',run:()=>native('openAppDetails')},{label:'나중에',run:()=>{}}]);
 }
-// Only ask YouTube for its position while Loopnote is on screen. Polling while
+// Only ask YouTube for its position while the app is on screen. Polling while
 // hidden kept touching YouTube's session in the background for no reason.
 let panelVisible=true;
 window.setPanelVisible=visible=>{panelVisible=!!visible;if(visible)accessAsked=false;};
@@ -966,7 +966,7 @@ async function openSettings(){
  const info=await native('appInfo')||{};
  const d=$('#actionDialog');
  d.innerHTML=`<div class="dialog-head"><h2>설정</h2><button class="icon-button" data-action="closeActions" aria-label="닫기">${icon('close')}</button></div>
-  <p class="settings-version">Loopnote ${esc(info.version||'')}</p>
+  <p class="settings-version">유튜브구간반복 ${esc(info.version||'')}</p>
   <button class="dialog-action" data-action="settingsPermissions">처음 설정</button>
   <button class="dialog-action" data-action="notificationAccess">유튜브 재생 감지 (알림 접근) <small>${info.access?'허용됨':'허용 필요'}</small></button>
   ${info.backup?`<button class="dialog-action" data-action="exportBackup">북마크 백업 <small>파일로 저장</small></button>
@@ -982,7 +982,7 @@ async function exportBackup(){
  backupBusy=true;
  try{
   const date=new Date().toISOString().slice(0,10);
-  await nativeCall('exportBackup',{json:JSON.stringify(C.backupFile(videos),null,1),name:`Loopnote-백업-${date}.json`});
+  await nativeCall('exportBackup',{json:JSON.stringify(C.backupFile(videos),null,1),name:`유튜브구간반복-백업-${date}.json`});
  }catch(error){backupBusy=false;toast(error.message);}
 }
 window.onBackupExported=(ok,message)=>{backupBusy=false;if(ok)toast('구간을 파일로 저장했어요.');else if(message)toast(message);};

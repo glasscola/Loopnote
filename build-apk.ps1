@@ -7,7 +7,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 if (!$BuildRoot) { $BuildRoot = Join-Path $PSScriptRoot '..\..\work\apk-build' }
-if (!$OutputApk) { $OutputApk = Join-Path $PSScriptRoot '..\Loopnote-android.apk' }
+if (!$OutputApk) { $OutputApk = Join-Path $PSScriptRoot '..\YouTube-Loop-android.apk' }
 $BuildRoot=[System.IO.Path]::GetFullPath($BuildRoot)
 $OutputApk=[System.IO.Path]::GetFullPath($OutputApk)
 $SigningKeyFile=Join-Path $BuildRoot 'debug.keystore'
