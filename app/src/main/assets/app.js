@@ -84,7 +84,7 @@ function openEditor(id,loopId=null,autoplay=false,fresh=false,ticks=600){
  // A named saved selection must always load its own complete settings.
  if(loopId&&saved)draft={...saved};
  if(selectedId&&!saved)selectedId=null;
- finiteCount=draft.count===null?5:draft.count;current.updated=Date.now();editorOpen=true;mini=false;supportedRates=null;loadedDuration=0;
+ finiteCount=draft.count===null?5:draft.count;current.updated=Date.now();editorOpen=true;resetQuick();mini=false;supportedRates=null;loadedDuration=0;
  document.body.classList.remove('mini-mode');document.body.classList.add('no-scroll');$('#miniPlayer').classList.add('hidden');$('#editorOverlay').classList.remove('hidden');
  $('#playerTitle').textContent=current.title;$('#editorVideoLabel').textContent=current.title;$('#playerStatus').textContent='준비됨';
  if(playerVideo!==id){destroyPlayer();$('#playerPlaceholder').classList.remove('hidden');}
@@ -131,6 +131,7 @@ function renderPresets() {
  renderBookmarkPicker(current, $('#savedLoopList'), $('#overlaySequenceControls'), false);
 }
 
+const COUNT_CHOICES = [1, 3, 5];
 const bookmarkChoices = new Map();
 let activeSequence = null;
 let sourceChanged = false;
@@ -165,20 +166,20 @@ function renderBookmarkPicker(video, list, controls, inLibrary) {
   return;
  }
  controls.innerHTML = `<div class="sequence-controls">
-  <p class="sequence-order"></p>
-  <label class="sequence-count">목록 반복 횟수
-   <select data-sequence-count data-owner="${video.id}">
+  <div class="sequence-row">
+   <p class="sequence-order"></p>
+   <select data-sequence-count data-owner="${video.id}" aria-label="반복 횟수 (체크한 구간을 모두 한 번 들으면 1회)">
     <option value="0">무한</option>
-    ${[1,2,3,5,10].map(n=>`<option value="${n}">${n}회</option>`).join('')}
+    ${COUNT_CHOICES.map(n=>`<option value="${n}">${n}회</option>`).join('')}
     <option value="custom">직접 입력</option>
    </select>
-  </label>
+  </div>
   <label class="sequence-custom hidden">횟수 <input type="number" data-custom-count
     data-owner="${video.id}" min="1" max="999" inputmode="numeric" value="${choice.count ?? 1}"></label>
   <button class="button primary full" data-repeat-bookmarks="${video.id}"></button>
  </div>`;
  const select = controls.querySelector('[data-sequence-count]');
- select.value = choice.count === null ? '0' : [1,2,3,5,10].includes(choice.count) ? String(choice.count) : 'custom';
+ select.value = choice.count === null ? '0' : COUNT_CHOICES.includes(choice.count) ? String(choice.count) : 'custom';
  controls.querySelector('.sequence-custom').classList.toggle('hidden', select.value !== 'custom');
  updateBookmarkControls(video, controls, inLibrary);
 }
@@ -200,7 +201,7 @@ function updateBookmarkControls(video, controls, inLibrary) {
  const choice = bookmarkChoice(video);
  const selected = C.bookmarkSelection(video, [...choice.ids]);
  controls.querySelector('.sequence-order').textContent = selected.length
-  ? selected.map((loop, i) => `${C.orderLabel(i + 1)} ${loop.name}`).join(' → ') : '반복할 구간을 체크한 순서대로 재생해요';
+  ? selected.map((loop, i) => `${C.orderLabel(i + 1)} ${loop.name}`).join(' → ') : '체크한 순서대로 재생해요';
  button.disabled = !selected.length || starting || (choice.count !== null &&
   (!Number.isInteger(choice.count) || choice.count < 1 || choice.count > 999));
  button.textContent = inLibrary ? '유튜브에서 열기' : selected.length === 1
@@ -261,6 +262,7 @@ async function repeatBookmarks(videoId, inLibrary) {
    return;
   }
   activeSequence = { videoId, loops, count };
+  quickLoop = null; marking = null; quickManual = false; quickNew = false;
   const snapshot = await remoteRequest('mediaStartSequence', {
    ranges: loops.map(loop => ({ startMs: loop.start * 100, endMs: loop.end * 100 })),
    count: count ?? 0
@@ -303,6 +305,7 @@ function renderSettings(){
    : engine.active ? remoteSnapshot?.confirmed ? '반복 중' : '구간 이동 중'
    : remoteSnapshot?.completed ? `${remoteSnapshot.completed}회 완료` : '');
  updateMini();
+ renderQuick();
 }
 function changed(){
  if(engine.active || starting){
@@ -312,7 +315,7 @@ function changed(){
  captureDraft();
  renderSettings();
 }
-async function saveLoop(asNew=false){if(explicitSaving)return;const error=C.validate(draft,loadedDuration);if(error)return toast(error);const previous=JSON.stringify(current),oldSelected=selectedId,oldDraft={...draft};explicitSaving=true;$('.settings-side').inert=true;const loops=current.loops;let target=asNew?null:loops.find(l=>l.id===selectedId);if(!target){target={id:uid()};loops.push(target);}Object.assign(target,{name:draft.name.trim()||`구간 ${loops.length}`,start:draft.start,end:draft.end,count:draft.count,updated:Date.now()});selectedId=target.id;draft={...target};current.lastId=target.id;current.draftId=target.id;current.draft={...draft};current.updated=Date.now();const saved=await persist();explicitSaving=false;$('.settings-side').inert=false;if(!saved){Object.assign(current,JSON.parse(previous));selectedId=oldSelected;draft=oldDraft;syncForm();return;}syncForm();renderHome();if(detailId===current.id)showDetail(detailId);toast('저장했어요.');}
+async function saveLoop(asNew=false){if(explicitSaving)return false;const error=C.validate(draft,loadedDuration);if(error){toast(error);return false;}const previous=JSON.stringify(current),oldSelected=selectedId,oldDraft={...draft};explicitSaving=true;$('.settings-side').inert=true;const loops=current.loops;let ok=false;let target=asNew?null:loops.find(l=>l.id===selectedId);if(!target){target={id:uid()};loops.push(target);}Object.assign(target,{name:draft.name.trim()||`구간 ${loops.length}`,start:draft.start,end:draft.end,count:draft.count,updated:Date.now()});selectedId=target.id;draft={...target};current.lastId=target.id;current.draftId=target.id;current.draft={...draft};current.updated=Date.now();const saved=await persist();explicitSaving=false;$('.settings-side').inert=false;if(!saved){Object.assign(current,JSON.parse(previous));selectedId=oldSelected;draft=oldDraft;syncForm();return false;}syncForm();renderHome();if(detailId===current.id)showDetail(detailId);toast('저장했어요.');return true;}
 function closeEditor(){if(!editorOpen||explicitSaving)return;editorGeneration++;const pip=document.body.classList.contains('native-pip'),saved=captureDraft();stopPlayback();destroyPlayer();editorOpen=false;mini=false;document.body.classList.remove('no-scroll','mini-mode');$('#editorOverlay').classList.add('hidden');$('#miniPlayer').classList.add('hidden');if(detailId)showDetail(detailId);renderHome();if(lastFocus?.isConnected)lastFocus.focus();if(pip||sharePopup)saved.then(()=>native(pip?'closeMini':'closePopup'));}
 let remoteSnapshot=null,remoteBusy=false,starting=false,remoteEpoch=0,playbackMessage='';
 function stopPlayback(){
@@ -373,6 +376,9 @@ async function startLoop(){
   const snapshot=await remoteRequest('mediaStart',{startMs:draft.start*100,endMs:draft.end*100,count:draft.count??0});
   if(!stillCurrent())return;
   activeSequence=null;
+  const savedLoop=current.loops.find(l=>l.id===selectedId);
+  quickLoop=floatingPanel&&!(savedLoop&&equalLoop(savedLoop,draft))?{start:draft.start,end:draft.end}:null;
+  marking=null;quickManual=false;quickNew=false;
   applyRemote(snapshot);
   const recordLast=!!selectedId&&current.lastId!==selectedId;
   if(recordLast)current.lastId=selectedId;
@@ -408,6 +414,91 @@ function updateSourceError(message) {
  $('#overlaySequenceControls').replaceChildren();
 }
 
+// ---- Collapsed overlay: the buttons depend on what the user can do next. ----
+let marking=null,quickLoop=null,quickManual=false,quickNew=false;
+function resetQuick(){marking=null;quickLoop=null;quickManual=false;quickNew=false;}
+function quickState(){
+ if(sourceChanged)return 'source';
+ if(engine.active)return 'looping';
+ if(marking)return 'marking';
+ if(quickLoop)return 'unsaved';
+ if(quickManual)return 'manual';
+ if(current.loops.length&&!quickNew)return 'library';
+ return 'new';
+}
+const quickButton=(action,label,primary=false)=>`<button class="button ${primary?'primary':'secondary'}" data-action="${action}">${esc(label)}</button>`;
+function nowTicks(){return remoteSnapshot?Math.round(remoteSnapshot.positionMs/100):null;}
+function renderQuick(){
+ if(!floatingPanel||!editorOpen||!current||!draft)return;
+ const state=quickState(),n=current.loops.length;
+ document.body.classList.toggle('quick-manual',state==='manual');
+ if(state==='manual')return;
+ const problem=playbackMessage&&!/^반복을 껐어요|^설정을 바꿨어요/.test(playbackMessage)?playbackMessage:(!engine.active&&remoteSnapshot?.error)||'';
+ let text='',link=null,buttons='',active=false,error=false;
+ if(state==='source'){text='현재 유튜브 영상에서 공유 → Loopnote로 다시 열어 주세요.';error=true;}
+ else if(state==='looping'){
+  active=true;
+  const run=activeSequence?.videoId===current.id?activeSequence:null;
+  const done=remoteSnapshot?.completed||0;
+  const progress=count=>count===null?(done?` · ${done}회 완료`:''):` · ${done+1}/${count}회`;
+  if(!remoteSnapshot?.confirmed)text='구간으로 이동 중…';
+  else if(run)text=`${run.loops.map(l=>l.name).join(' → ')} 반복 중${progress(run.count)}`;
+  else text=`${quickLoop?'':(draft.name?draft.name+' · ':'')}${C.fmt(draft.start)}–${C.fmt(draft.end)} 반복 중${progress(draft.count)}`;
+  buttons=quickButton('startLoop','반복 끄기',true)+(quickLoop?quickButton('quickSave','북마크에 저장'):'');
+ }else if(state==='marking'){
+  const now=nowTicks();
+  text=`${C.fmt(marking.start)}부터 · 지금 ${now===null?'—':C.fmt(now)}`;active=true;
+  buttons=quickButton('markEnd','여기까지 반복',true)+quickButton('cancelMark','취소');
+ }else if(state==='unsaved'){
+  text=problem||`${C.fmt(quickLoop.start)}–${C.fmt(quickLoop.end)} · 저장 안 함`;error=!!problem;
+  link={action:'quickDiscard',label:'버리기'};
+  buttons=quickButton('quickRetry','다시 반복')+quickButton('quickSave','북마크에 저장',true);
+ }else if(state==='library'){
+  text=problem||`저장한 구간 ${n}개${remoteSnapshot?.completed?` · ${remoteSnapshot.completed}회 반복 완료`:''}`;error=!!problem;
+  buttons=quickButton('openBookmarks',`북마크 ${n}개 보기`,true)+quickButton('quickNew','+ 새 구간');
+ }else{
+  text=problem||(n?'새 구간 만들기':'이 영상에 저장한 구간이 없어요');error=!!problem;
+  if(n)link={action:'quickNewBack',label:'← 북마크'};
+  buttons=quickButton('markStart','여기서 구간 시작',true)+quickButton('quickManual','시간 직접 입력');
+ }
+ const status=$('#quickStatus');status.textContent=text;status.classList.toggle('active',active&&!error);status.classList.toggle('error',error);
+ const linkButton=$('#quickLink');linkButton.classList.toggle('hidden',!link);
+ if(link){linkButton.textContent=link.label;linkButton.dataset.action=link.action;}
+ // Rebuild the buttons only when they change: replacing them mid-tap would swallow the click.
+ const box=$('#quickButtons');if(box.dataset.key!==buttons){box.innerHTML=buttons;box.dataset.key=buttons;}
+ for(const b of box.querySelectorAll('button'))b.disabled=starting||explicitSaving;
+}
+async function markStart(){
+ if(starting)return;
+ try{const snapshot=await remoteRequest('mediaSnapshot');applyRemote(snapshot);marking={start:Math.round(snapshot.positionMs/100)};playbackMessage='';}
+ catch(error){playbackMessage=error.message;toast(error.message);}
+ renderSettings();
+}
+async function markEnd(){
+ if(!marking||starting)return;
+ try{
+  const snapshot=await remoteRequest('mediaSnapshot');applyRemote(snapshot);
+  const end=Math.round(snapshot.positionMs/100);
+  if(end<marking.start+5){toast(end<marking.start?'끝은 시작보다 뒤에서 눌러 주세요. 다시 들으려면 취소하고 처음부터 잡아 주세요.':'구간이 너무 짧아요. 조금 더 듣고 눌러 주세요.');return;}
+  draft={name:'',start:marking.start,end,count:null};selectedId=null;
+  syncForm();captureDraft();
+  await startLoop();
+ }catch(error){playbackMessage=error.message;toast(error.message);}
+ finally{renderSettings();}
+}
+async function quickSave(){
+ if(!quickLoop||explicitSaving)return false;
+ draft={...draft,start:quickLoop.start,end:quickLoop.end};selectedId=null;
+ const ok=await saveLoop();
+ if(ok){quickLoop=null;const saved=current.loops.find(l=>l.id===selectedId);if(saved)toast(`‘${saved.name}’(으)로 저장했어요. 이름은 북마크에서 바꿀 수 있어요.`);}
+ renderSettings();return ok;
+}
+function quickRetry(){if(!quickLoop)return;draft={...draft,start:quickLoop.start,end:quickLoop.end};startLoop();}
+function overlayNewLoop(){
+ if(sourceChanged||explicitSaving)return;
+ captureDraft();const now=nowTicks();selectedId=null;draft=newDraft(now===null?600:now);
+ syncForm();setBookmarkView(false);$('.editor-layout').scrollTop=0;
+}
 // Without notification access Loopnote cannot see YouTube's session: offer the switch once per screen.
 let accessAsked=false;
 function askAccess(message){
@@ -446,7 +537,16 @@ function updateMini(){if(!draft)return;$('#miniTitle').textContent=draft.name||c
 async function minimize(){return minimizeFloatingPanel();}
 function restore(){mini=false;document.body.classList.remove('mini-mode');$('#miniPlayer').classList.add('hidden');}
 async function minimizeFloatingPanel(){await captureDraft();if(floatingPanel)await native('collapsePanel');else await native('showBubble');}
-async function closeFloatingPanel(){stopPlayback();await captureDraft();await native('closeOverlay');}
+async function closeFloatingPanel(force=false){
+ if(!force&&quickLoop&&editorOpen&&!explicitSaving){
+  showActions('저장하지 않은 구간이 있어요',[
+   {label:'북마크에 저장하고 닫기',run:async()=>{if(await quickSave())closeFloatingPanel(true);}},
+   {label:'저장하지 않고 닫기',danger:true,run:()=>closeFloatingPanel(true)},
+   {label:'취소',run:()=>{}}]);
+  return;
+ }
+ stopPlayback();await captureDraft();await native('closeOverlay');
+}
 async function retireFloatingPanel(){stopPlayback();await captureDraft();await native('retirePanel');}
 window.minimizeFloatingPanel=minimizeFloatingPanel;window.closeFloatingPanel=closeFloatingPanel;window.retireFloatingPanel=retireFloatingPanel;
 window.onNativePip=active=>{mini=active;document.body.classList.toggle('native-pip',active);if(active){document.body.classList.add('mini-mode');$('#miniPlayer').classList.add('hidden');document.body.classList.remove('no-scroll');}else{document.body.classList.remove('mini-mode');if(editorOpen)document.body.classList.add('no-scroll');}};
@@ -462,8 +562,16 @@ function backFromDialog(){
 window.onNativeBack=()=>{if(backFromDialog())return true;if(editorOpen){closeEditor();return true;}if(detailId){home();return true;}return false;};
 window.onFloatingBack=()=>{
  if(backFromDialog())return;
- if(document.body.classList.contains('bookmark-view'))setExpanded(false);
- else minimizeFloatingPanel();
+ const body=document.body.classList;
+ if(body.contains('expanded')){if(body.contains('bookmark-view'))setExpanded(false);else openBookmarks();return;}
+ if(marking||quickManual||quickNew){marking=null;quickManual=false;quickNew=false;renderSettings();return;}
+ minimizeFloatingPanel();
+};
+// The overlay header's "북마크" button: open the list, or fold it back.
+window.onHeaderBookmark=()=>{
+ if(!editorOpen)return;
+ if(document.body.classList.contains('expanded')){backFromDialog();setExpanded(false);}
+ else openBookmarks();
 };
 function setExpanded(expanded){if(!expanded)setBookmarkView(false);document.body.classList.toggle('expanded',expanded);if(draft){writeDigits('start',draft.start);writeDigits('end',draft.end);}$('#expandButton').setAttribute('aria-expanded',expanded);$('#expandButton').textContent=expanded?'⌄':'⌃';if(floatingPanel)native('panelExpanded',{expanded});}
 window.setPanelExpanded=expanded=>{if(!expanded)setBookmarkView(false);document.body.classList.toggle('expanded',expanded);if(draft){writeDigits('start',draft.start);writeDigits('end',draft.end);}};
@@ -791,6 +899,14 @@ async function copyErrorLog(){
  $('#actionDialog').close();
  try{await nativeCall('copyErrorLog');toast('오류 기록을 복사했어요. 제보할 때 붙여 넣어 주세요.');}catch(error){toast(error.message);}
 }
+Object.assign(actions,{markStart,markEnd,quickSave,quickRetry,overlayNewLoop,
+ cancelMark:()=>{marking=null;renderSettings();},
+ quickNew:()=>{quickNew=true;playbackMessage='';renderSettings();},
+ quickNewBack:()=>{quickNew=false;renderSettings();},
+ quickManual:()=>{quickManual=true;quickNew=false;playbackMessage='';renderSettings();},
+ quickBack:()=>{quickManual=false;renderSettings();},
+ quickDiscard:()=>{quickLoop=null;playbackMessage='';renderSettings();},
+});
 Object.assign(actions,{openSettings,exportBackup,importBackup,copyErrorLog,
  settingsPermissions:()=>{$('#actionDialog').close();native('openSetup');},
  notificationAccess:()=>{$('#actionDialog').close();native('openNotificationAccess');}});
