@@ -431,8 +431,9 @@ dialog::backdrop { background: #143c653e; }
 .floating-panel.quick-manual:not(.expanded) #quickBack { display: inline-flex; }
 .floating-panel.expanded:not(.bookmark-view) #editorBack { display: inline-flex; align-self: flex-start; margin: 0 0 4px -6px; }
 .quick-bar { flex-direction: column; gap: 9px; padding: 4px 2px 0; }
-.quick-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
-#quickStatus { min-width: 0; overflow: hidden; color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.quick-status { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 28px; }
+#quickStatus { min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
+#quickStatus:not(.error) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 #quickStatus.active { color: var(--blue-dark); }
 #quickStatus.error { color: var(--danger); white-space: normal; font-size: 12px; line-height: 1.3; }
 .quick-links { display: flex; flex-shrink: 0; gap: 2px; }
@@ -440,23 +441,35 @@ dialog::backdrop { background: #143c653e; }
 .quick-buttons.chips-mode { display: flex; align-items: stretch; }
 .quick-chips { display: flex; flex: 1 1 auto; min-width: 0; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .quick-chips::-webkit-scrollbar { display: none; }
-.quick-chip { flex: 0 0 auto; max-width: 9.5em; min-height: 50px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quick-chip { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; max-width: min(11em, 90%); min-height: 46px; padding: 0 9px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); font-size: 14px; font-weight: 700; }
+.quick-chip span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .quick-chip.on { border-color: var(--blue); background: var(--tint); color: var(--blue-dark); }
-.quick-chip b { margin-right: 4px; color: var(--blue); }
-.quick-buttons .quick-repeat { flex: 0 0 76px; }
+.quick-chip b { flex: 0 0 auto; border-radius: 20px; min-width: 19px; padding: 1px 4px; background: var(--blue); color: white; font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; }
+.quick-buttons .quick-repeat { flex: 0 0 auto; min-width: 66px; }
 .quick-buttons { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
-.quick-buttons .button { min-height: 50px; padding-inline: 8px; font-size: 15px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quick-buttons .button { min-height: 46px; min-width: 0; padding-inline: 8px; font-size: 14px; font-weight: 750; overflow-wrap: anywhere; }
 .sequence-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
 .sequence-row .sequence-order { flex: 1 1 auto; min-width: 0; margin: 0; font-weight: 700; color: var(--text); }
 .sequence-row select { flex: 0 0 auto; padding: 6px 8px; font-size: 13px; font-weight: 700; }
+.sequence-picker { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); font-weight: 650; }
 #saveButton { white-space: nowrap; }
 /* ---- v8: playing chip, ±0.5 s row while looping ---- */
 .quick-chip.playing { border-color: var(--blue); background: var(--blue); color: #fff; }
-.quick-chip.playing b { color: #fff; }
+.quick-chip.playing b { color: var(--blue-dark); background: white; }
 .quick-chip { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .quick-nudge { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .quick-nudge.hidden { display: none; }
-.quick-nudge button { min-height: 32px; padding: 0 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--blue-dark); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.quick-nudge button { min-height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--blue-dark); font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
 .quick-bar.with-nudge { gap: 6px; padding-top: 0; }
 .quick-bar.with-nudge .quick-status { min-height: 20px; }
 .quick-bar.with-nudge .quick-chip, .quick-bar.with-nudge .quick-buttons .button { min-height: 42px; }
+@media (max-width: 320px) {
+  .settings-side { padding-inline: 9px; }
+  .quick-buttons { gap: 5px; }
+  .quick-buttons .button { font-size: 13px; }
+  .quick-link { padding-inline: 3px; }
+  .sequence-row { align-items: flex-start; flex-wrap: wrap; gap: 5px; }
+  .sequence-row .sequence-order { flex-basis: 100%; }
+  .sequence-picker { margin-left: auto; }
+  .topbar, .page { padding-inline: 10px; }
+}

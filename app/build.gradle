@@ -6,8 +6,8 @@ android {
   applicationId 'app.loopnote.mobile'
   minSdk 26
   targetSdk 34
-  versionCode 23
-  versionName 'v8'
+  versionCode 25
+  versionName 'v10'
  }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
