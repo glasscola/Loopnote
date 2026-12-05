@@ -168,11 +168,11 @@ function renderBookmarkPicker(video, list, controls, inLibrary) {
  controls.innerHTML = `<div class="sequence-controls">
   <div class="sequence-row">
    <p class="sequence-order"></p>
-   <select data-sequence-count data-owner="${video.id}" aria-label="반복 횟수 (체크한 구간을 모두 한 번 들으면 1회)">
+   <label class="sequence-picker"><span>반복 횟수</span><select data-sequence-count data-owner="${video.id}" aria-label="반복 횟수 (체크한 구간을 모두 한 번 들으면 1회)">
     <option value="0">무한</option>
     ${COUNT_CHOICES.map(n=>`<option value="${n}">${n}회</option>`).join('')}
     <option value="custom">직접 입력</option>
-   </select>
+   </select></label>
   </div>
   <label class="sequence-custom hidden">횟수 <input type="number" data-custom-count
     data-owner="${video.id}" min="1" max="999" inputmode="numeric" value="${choice.count ?? 1}"></label>
@@ -201,11 +201,11 @@ function updateBookmarkControls(video, controls, inLibrary) {
  const choice = bookmarkChoice(video);
  const selected = C.bookmarkSelection(video, [...choice.ids]);
  controls.querySelector('.sequence-order').textContent = selected.length
-  ? selected.map((loop, i) => `${C.orderLabel(i + 1)} ${loop.name}`).join(' → ') : '체크한 순서대로 재생해요';
+  ? selected.map((loop, i) => `${i + 1}. ${loop.name}`).join(' → ') : '누른 순서대로 재생해요';
  button.disabled = !selected.length || starting || (choice.count !== null &&
   (!Number.isInteger(choice.count) || choice.count < 1 || choice.count > 999));
  button.textContent = inLibrary ? '유튜브에서 열기' : selected.length === 1
-  ? selected[0].name + ' 반복' : selected.length ? `선택한 ${selected.length}구간 반복` : '선택한 구간 반복';
+  ? '선택한 구간 반복' : selected.length ? `선택한 ${selected.length}구간 반복` : '선택한 구간 반복';
 }
 
 function setBookmarkView(visible) {
@@ -332,9 +332,11 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function remoteRequest(action,extra={},userAction=true){
  if(!nativeAvailable)throw Error('유튜브 원격 제어는 Android 앱에서 사용할 수 있어요.');
  const videoId=current.id;
+ const generation=editorGeneration,epoch=remoteEpoch;
  // The YouTube connection is set up asynchronously; a tap right after sharing
  // used to fail with "연결 중". Retry a few times instead of surfacing it.
  for(let attempt=0;;attempt++){
+  if(generation!==editorGeneration||epoch!==remoteEpoch)throw Error('현재 영상이나 반복 설정이 바뀌었어요.');
   try{
    const result=await nativeCall(action,{videoId,...extra});
    if(result===null)throw Error('유튜브 연결을 확인해 주세요.');
@@ -358,7 +360,7 @@ async function startLoop(){
  // Small window, typed times: save the range right away and play it like any chip.
  if(floatingPanel&&quickManual&&!engine.active&&!document.body.classList.contains('expanded')){
   const error=C.validate(draft,loadedDuration);if(error)return toast(error);
-  const loop=await saveRange(draft.start,draft.end);if(loop)playOnly(loop);return;
+  return recordRange(false);
  }
  const generation=editorGeneration;
  const wasActive=engine.active;
@@ -438,7 +440,7 @@ function playingLoop(){const run=runningHere();if(!run)return null;return run.lo
 function chipRow(){
  const ids=[...bookmarkChoice(current).ids],numbers=C.selectionNumbers(current,ids),now=engine.active&&remoteSnapshot?.confirmed?playingLoop()?.id:null;
  return `<div class="quick-chips">${[...current.loops].sort((a,b)=>a.start-b.start||a.end-b.end).map(l=>{const k=numbers.get(l.id);
-  return `<button class="quick-chip${k?' on':''}${l.id===now?' playing':''}" data-quick-choice="${esc(l.id)}" aria-pressed="${!!k}" aria-label="${esc(l.name)}${k?` ${k}번째`:''}${l.id===now?' 재생 중':''}">${k?`<b>${C.orderLabel(k)}</b>`:''}${esc(l.name)}</button>`;}).join('')}</div>`;
+  return `<button class="quick-chip${k?' on':''}${l.id===now?' playing':''}" data-quick-choice="${esc(l.id)}" aria-pressed="${!!k}" aria-label="${esc(l.name)}${k?` ${k}번째`:''}${l.id===now?' 재생 중':''}">${k?`<b aria-hidden="true">${k}</b>`:''}<span>${esc(l.name)}</span></button>`;}).join('')}</div>`;
 }
 const NUDGE_STEP=5;// 0.5 s
 function renderQuick(){
@@ -452,12 +454,12 @@ function renderQuick(){
  else if(state==='looping'){
   active=true;
   const run=runningHere(),done=remoteSnapshot?.completed||0;
-  const progress=count=>count===null?(done?` · ${done}회`:''):` · ${Math.min(done+1,count)}/${count}회`;
+  const progress=count=>count===null?(done?` · ${done}회 완료`:''):` · ${Math.min(done+1,count)}/${count}회`;
   if(run){
    const loop=playingLoop();
-   text=!remoteSnapshot?.confirmed?'구간으로 이동 중…':`${loop.name===C.rangeName(loop.start,loop.end)?'':loop.name+' · '}${C.fmt(loop.start)}–${C.fmt(loop.end)}${progress(run.count)}`;
-   links=[['restartRange','↺ 처음부터']];chips=true;
-   buttons=chipRow()+'<button class="button primary quick-repeat" data-action="startLoop">끄기</button>';
+   text=!remoteSnapshot?.confirmed?'구간으로 이동 중…':`${C.fmt(loop.start)}–${C.fmt(loop.end)}${progress(run.count)}`;
+   links=[['restartRange','구간 처음으로']];chips=true;
+   buttons=chipRow()+'<button class="button primary quick-repeat" data-action="startLoop">반복 끄기</button>';
    nudge=[['start',-1,'시작 −0.5'],['start',1,'시작 +0.5'],['end',-1,'끝 −0.5'],['end',1,'끝 +0.5']]
     .map(([f,d,label])=>`<button type="button" data-range-nudge="${f}:${d*NUDGE_STEP}">${label}</button>`).join('');
   }else{
@@ -467,18 +469,18 @@ function renderQuick(){
  }else if(state==='marking'){
   const now=nowTicks();
   text=`${C.fmt(marking.start)}부터 · 지금 ${now===null?'—':C.fmt(now)}`;active=true;
-  buttons=quickButton('markEnd','여기까지 반복',true)+quickButton('cancelMark','취소');
+  buttons=quickButton('markEnd','끝 찍고 반복',true)+quickButton('cancelMark','취소');
  }else if(state==='library'){
   // A·B·C are tapped right here, in play order; "반복" starts them.
   const choice=bookmarkChoice(current),picked=C.bookmarkSelection(current,[...choice.ids]);
   ready=picked.length>0;chips=true;
-  text=problem||(ready?`${picked.map(l=>l.name).join(' → ')} · ${choice.count===null?'무한':choice.count+'회'}`:'순서대로 누르세요 · 길게 누르면 수정');error=!!problem;
+  text=problem||(ready?`${picked.length}개 선택 · ${countText(choice.count)} 반복`:'반복할 구간을 누르세요');error=!!problem;
   links=[['quickNew','+ 새 구간']];
   buttons=chipRow()+'<button class="button primary quick-repeat" data-action="quickRepeat">반복</button>';
  }else{
   text=problem||(n?'새 구간 만들기':'이 영상에 저장한 구간이 없어요');error=!!problem;
   if(n)links=[['quickNewBack','← 구간 목록']];
-  buttons=quickButton('markStart','여기서 구간 시작',true)+quickButton('quickManual','시간 직접 입력');
+  buttons=quickButton('markStart','시작점 찍기',true)+quickButton('quickManual','시간 입력');
  }
  const status=$('#quickStatus');status.textContent=text;status.classList.toggle('active',active&&!error);status.classList.toggle('error',error);
  const linkHtml=links.map(([action,label])=>`<button class="quick-link" type="button" data-action="${action}">${esc(label)}</button>`).join('');
@@ -488,73 +490,114 @@ function renderQuick(){
  if(box.dataset.key!==buttons){const scroll=box.querySelector('.quick-chips')?.scrollLeft||0;box.innerHTML=buttons;box.dataset.key=buttons;const row=box.querySelector('.quick-chips');if(row)row.scrollLeft=scroll;}
  const nudgeBox=$('#quickNudge');nudgeBox.classList.toggle('hidden',!nudge);$('#quickBar').classList.toggle('with-nudge',!!nudge);
  if(nudgeBox.dataset.key!==nudge){nudgeBox.innerHTML=nudge;nudgeBox.dataset.key=nudge;}
- for(const b of [...box.querySelectorAll('button'),...nudgeBox.querySelectorAll('button')])b.disabled=explicitSaving||(starting&&!b.dataset.rangeNudge)||(b.dataset.action==='quickRepeat'&&!ready);
+ for(const b of [...box.querySelectorAll('button'),...nudgeBox.querySelectorAll('button')])b.disabled=explicitSaving||starting||(b.dataset.action==='quickRepeat'&&!ready);
  for(const b of linkBox.querySelectorAll('button'))b.disabled=starting||explicitSaving;
 }
 // Saves start–end as a range of this video (or finds the identical one) and returns it.
-async function saveRange(start,end){
- const same=current.loops.find(l=>l.start===start&&l.end===end);if(same)return same;
+async function saveRange(video,start,end){
+ const same=video.loops.find(l=>l.start===start&&l.end===end);if(same)return same;
  const loop={id:uid(),name:C.rangeName(start,end),start,end,count:null,updated:Date.now()};
- current.loops.push(loop);current.lastId=loop.id;current.updated=Date.now();
- if(!await persist(current.id)){current.loops=current.loops.filter(l=>l!==loop);renderSettings();return null;}
- renderPresets();renderHome();return loop;
+ const lastId=video.lastId,updated=video.updated;
+ video.loops.push(loop);video.lastId=loop.id;video.updated=loop.updated;
+ if(!await persist(video.id)){
+  video.loops=video.loops.filter(item=>item!==loop);
+  video.lastId=lastId;video.updated=updated;
+  return null;
+ }
+ return loop;
 }
-function playOnly(loop){const c=bookmarkChoice(current);c.ids=new Set([loop.id]);renderPresets();return repeatBookmarks(current.id,false);}
+function sameEditor(video,generation,epoch){
+ return editorOpen&&!sourceChanged&&current===video&&generation===editorGeneration&&epoch===remoteEpoch;
+}
 async function markStart(){
- if(starting)return;
- try{const snapshot=await remoteRequest('mediaSnapshot');applyRemote(snapshot);marking={start:Math.round(snapshot.positionMs/100)};playbackMessage='';}
- catch(error){playbackMessage=error.message;toast(error.message);}
- renderSettings();
+ if(starting||sourceChanged)return;
+ const video=current,generation=editorGeneration,epoch=++remoteEpoch;
+ starting=true;renderSettings();
+ try{
+  const snapshot=await remoteRequest('mediaSnapshot');
+  if(!sameEditor(video,generation,epoch))return;
+  applyRemote(snapshot);
+  marking={start:Math.round(snapshot.positionMs/100)};
+ }catch(error){
+  if(sameEditor(video,generation,epoch)){playbackMessage=error.message;toast(error.message);}
+ }finally{
+  starting=false;
+  if(editorOpen)renderSettings();
+ }
 }
 async function markEnd(){
- if(!marking||starting)return;
- try{
-  const snapshot=await remoteRequest('mediaSnapshot');applyRemote(snapshot);
-  const end=Math.round(snapshot.positionMs/100);
-  if(end<marking.start+5){toast(end<marking.start?'끝은 시작보다 뒤에서 눌러 주세요. 다시 들으려면 취소하고 처음부터 잡아 주세요.':'구간이 너무 짧아요. 조금 더 듣고 눌러 주세요.');return;}
-  const error=C.validate({start:marking.start,end,count:null},loadedDuration);if(error)return toast(error);
-  const loop=await saveRange(marking.start,end);if(!loop)return;
-  marking=null;quickNew=false;
-  await playOnly(loop);
- }catch(error){playbackMessage=error.message;toast(error.message);}
- finally{renderSettings();}
+ if(marking&&!starting&&!sourceChanged)return recordRange(true);
 }
-// Restarts the running ranges from the one playing now (also after a nudge).
-async function restartRange(){
- const run=runningHere();if(!run||starting)return;
- const i=Math.min(remoteSnapshot?.rangeIndex??0,run.loops.length-1),loops=[...run.loops.slice(i),...run.loops.slice(0,i)];
+async function recordRange(useCurrentEnd){
+ const video=current,generation=editorGeneration,epoch=++remoteEpoch;
+ const start=useCurrentEnd?marking.start:draft.start;
+ let end=draft.end,saved=null;
+ starting=true;renderSettings();
+ try{
+  if(useCurrentEnd){
+   const snapshot=await remoteRequest('mediaSnapshot');
+   if(!sameEditor(video,generation,epoch))return;
+   applyRemote(snapshot);
+   end=Math.round(snapshot.positionMs/100);
+   if(end<start+5)return toast(end<start?'끝은 시작보다 뒤에서 눌러 주세요.':'구간이 너무 짧아요. 조금 더 듣고 눌러 주세요.');
+  }
+  const error=C.validate({start,end,count:null},loadedDuration);
+  if(error)return toast(error);
+  saved=await saveRange(video,start,end);
+ }catch(error){
+  if(sameEditor(video,generation,epoch)){playbackMessage=error.message;toast(error.message);}
+ }finally{
+  starting=false;
+  if(editorOpen)renderSettings();
+ }
+ if(!saved||!sameEditor(video,generation,epoch))return;
+ marking=null;quickNew=false;
+ bookmarkChoice(video).ids=new Set([saved.id]);
+ renderPresets();renderHome();
+ return repeatBookmarks(video.id,false);
+}
+async function restartRange(edited=null){
+ const run=runningHere();if(!engine.active||!run||starting)return;
+ const editedIndex=edited?run.loops.findIndex(loop=>loop.id===edited.id):-1;
+ if(edited&&editedIndex<0)return;
+ const loops=edited?run.loops.map((loop,index)=>index===editedIndex?edited:loop):run.loops;
  const generation=editorGeneration,epoch=++remoteEpoch;starting=true;renderSettings();
  try{
-  const snapshot=await remoteRequest('mediaStartSequence',{ranges:loops.map(l=>({startMs:l.start*100,endMs:l.end*100})),count:run.count??0});
+  const snapshot=await remoteRequest('mediaRestartSequence',{ranges:loops.map(l=>({startMs:l.start*100,endMs:l.end*100})),editedIndex});
   if(generation!==editorGeneration||epoch!==remoteEpoch)return;
   activeSequence={...run,loops};applyRemote(snapshot);
  }catch(error){
   if(generation===editorGeneration&&epoch===remoteEpoch){activeSequence=null;engine.stop();remoteSnapshot=null;playbackMessage=error.message;updateSourceError(error.message);toast(error.message);}
  }finally{starting=false;if(editorOpen)renderSettings();}
 }
-// ±0.5 s on the range playing now: saved at once, the loop restarts after the taps settle.
-let nudgeTimer=null;
-function nudgeRange(spec){
- const live=playingLoop(),loop=live&&current.loops.find(l=>l.id===live.id);if(!loop)return;
+// Commit the edit before sending the changed range to the player.
+async function nudgeRange(spec){
+ if(starting||sourceChanged||!engine.active)return;
+ const video=current,generation=editorGeneration,epoch=++remoteEpoch;
+ const live=playingLoop(),index=live?video.loops.findIndex(loop=>loop.id===live.id):-1;
+ if(index<0)return;
+ const loop=video.loops[index];
  const [field,delta]=spec.split(':'),next={start:loop.start,end:loop.end};next[field]+=Number(delta);
  const max=loadedDuration?Math.round(loadedDuration*10):Infinity;
  if(next.start<0||next.end>max)return toast(next.start<0?'영상 처음이에요.':'영상 끝이에요.');
  if(next.end-next.start<5)return toast('구간이 너무 짧아져요.');
- const auto=loop.name===C.rangeName(loop.start,loop.end);
- Object.assign(loop,next,{updated:Date.now()});if(auto)loop.name=C.rangeName(loop.start,loop.end);
- for(const l of runningHere()?.loops||[])if(l.id===loop.id)Object.assign(l,loop);
+ const edited={...loop,...next,updated:Date.now()};
+ if(loop.name===C.rangeName(loop.start,loop.end))edited.name=C.rangeName(edited.start,edited.end);
+ starting=true;renderSettings();
+ video.loops[index]=edited;
+ const saved=await persist(video.id);
+ if(!saved)video.loops[index]=loop;
+ starting=false;
+ if(!sameEditor(video,generation,epoch))return;
  renderPresets();renderSettings();
- clearTimeout(nudgeTimer);
- const id=current.id;
- nudgeTimer=setTimeout(async()=>{if(current?.id!==id)return;await persist(id);restartRange();},500);
+ if(saved)await restartRange(edited);
 }
 // Holding a chip opens 이름 바꾸기 · 시간 수정 · 삭제 for that range.
 function chipMenu(id){
  const loop=current?.loops.find(l=>l.id===id);if(!loop||explicitSaving||starting)return;
  showActions(`${loop.name}  (${C.fmt(loop.start)}–${C.fmt(loop.end)})`,[
   {label:'이름 바꾸기',run:()=>askText('구간 이름',loop.name,text=>renameLoop(id,text))},
-  {label:'시간 수정',run:()=>openBookmarkEdit(current.id,id,false)},
-  {label:'삭제',danger:true,run:()=>deleteBookmark(current.id,id)},
+  {label:'구간 편집',run:()=>openBookmarkEdit(current.id,id,false)},
  ]);
 }
 async function renameLoop(id,text){
@@ -636,7 +679,7 @@ window.onFloatingBack=()=>{
 window.onHeaderExpand=()=>{
  if(!editorOpen)return;
  if(document.body.classList.contains('expanded')){backFromDialog();setExpanded(false);return;}
- if(current.loops.length&&!sourceChanged)openBookmarks();
+ if(!sourceChanged)openBookmarks();
  else{setExpanded(true);setBookmarkView(false);}
 };
 function setExpanded(expanded){if(!expanded)grewForDialog=false;if(!expanded)setBookmarkView(false);document.body.classList.toggle('expanded',expanded);if(draft){writeDigits('start',draft.start);writeDigits('end',draft.end);}$('#expandButton').setAttribute('aria-expanded',expanded);$('#expandButton').textContent=expanded?'⌄':'⌃';if(floatingPanel)native('panelExpanded',{expanded});}
@@ -924,10 +967,10 @@ async function openSettings(){
  const d=$('#actionDialog');
  d.innerHTML=`<div class="dialog-head"><h2>설정</h2><button class="icon-button" data-action="closeActions" aria-label="닫기">${icon('close')}</button></div>
   <p class="settings-version">Loopnote ${esc(info.version||'')}</p>
-  <button class="dialog-action" data-action="settingsPermissions">표시 권한·시작 설정</button>
+  <button class="dialog-action" data-action="settingsPermissions">처음 설정</button>
   <button class="dialog-action" data-action="notificationAccess">유튜브 재생 감지 (알림 접근) <small>${info.access?'허용됨':'허용 필요'}</small></button>
-  ${info.backup?`<button class="dialog-action" data-action="exportBackup">구간 내보내기 <small>백업 파일로 저장</small></button>
-  <button class="dialog-action" data-action="importBackup">구간 가져오기 <small>지금 구간에 추가</small></button>`:''}
+  ${info.backup?`<button class="dialog-action" data-action="exportBackup">북마크 백업 <small>파일로 저장</small></button>
+  <button class="dialog-action" data-action="importBackup">북마크 가져오기 <small>백업 파일에서 추가</small></button>`:''}
   <button class="dialog-action" data-action="copyErrorLog">오류 기록 복사 <small>${info.errors?`${info.errors}건`:'기록 없음'}</small></button>`;
  d.showModal();
 }

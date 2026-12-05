@@ -171,6 +171,35 @@ public final class YouTubeRemote {
             throw problem;
         }
     }
+
+    public JSONObject restartSequence(Object owner, String id, boolean shared,
+                                      JSONArray ranges, int editedIndex) throws Exception {
+        if (!id.equals(videoId) || playbackOwner != owner) {
+            throw new Exception("현재 창에서 시작한 반복을 확인할 수 없어요.");
+        }
+        if (!active) return snapshot(id, shared);
+        BookmarkSequence previous = sequence;
+        BookmarkSequence updated = new BookmarkSequence(ranges, previous.count);
+        if (updated.starts.length != previous.starts.length || editedIndex < -1
+                || editedIndex >= updated.starts.length) {
+            throw new Exception("현재 반복 목록을 다시 확인해 주세요.");
+        }
+        updated.index = previous.index;
+        updated.completed = previous.completed;
+        if (editedIndex >= 0 && editedIndex != previous.index) {
+            // Playback moved on while storage was writing. Apply the edit on
+            // the next visit without rewinding the newly playing range.
+            sequence = updated;
+            return snapshot();
+        }
+        stop();
+        try {
+            return startInternal(id, shared, updated);
+        } catch (Exception problem) {
+            fail(problem.getMessage());
+            throw problem;
+        }
+    }
     private JSONObject startInternal(String id,boolean shared,BookmarkSequence plan)throws Exception{
         bind(id,shared);PlaybackState state=state();
         if((state.getActions()&PlaybackState.ACTION_SEEK_TO)==0)throw new Exception("현재 유튜브 세션이 구간 이동을 지원하지 않아요.");
@@ -181,7 +210,7 @@ public final class YouTubeRemote {
             }
         }
         if(state.getState()!=PlaybackState.STATE_PLAYING&&(state.getActions()&PlaybackState.ACTION_PLAY)==0)throw new Exception("유튜브에서 영상을 먼저 재생해 주세요.");
-        sequence=plan;start=plan.starts[0];end=plan.ends[0];completed=0;seekCommands=0;pauseCommands=0;playCommands=0;error="";acknowledged=false;active=true;awaitingPlay=state.getState()!=PlaybackState.STATE_PLAYING;
+        sequence=plan;start=plan.starts[plan.index];end=plan.ends[plan.index];completed=plan.completed;seekCommands=0;pauseCommands=0;playCommands=0;error="";acknowledged=false;active=true;awaitingPlay=state.getState()!=PlaybackState.STATE_PLAYING;
         observedController = controller;
         sessionGone = false;
         observedController.registerCallback(playbackCallback, handler);
