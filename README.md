@@ -4,8 +4,8 @@
 
 ## 다운로드
 
-- [Loopnote v6 APK](https://github.com/glasscola/Loopnote/releases/download/v6/Loopnote-v6.apk)
-- [v6 릴리스와 화면 캡처](https://github.com/glasscola/Loopnote/releases/tag/v6)
+- [Loopnote v8 APK](https://github.com/glasscola/Loopnote/releases/download/v8/Loopnote-v8.apk)
+- [v8 릴리스와 화면 캡처](https://github.com/glasscola/Loopnote/releases/tag/v8)
 - [모든 릴리스](https://github.com/glasscola/Loopnote/releases)
 
 Android 8.0(API 26) 이상이 필요합니다. 설치 후 앱을 한 번 실행하여 ‘다른 앱 위에 표시’와 ‘알림 접근’을 허용하고 저장 점검을 완료하세요.
