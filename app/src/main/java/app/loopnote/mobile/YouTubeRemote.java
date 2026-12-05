@@ -24,7 +24,7 @@ public final class YouTubeRemote {
     /** Set by the session callback when YouTube tears down the session we are driving. */
     private boolean sessionGone;
     static final String YOUTUBE="com.google.android.youtube";
-    public static final String ACCESS_MESSAGE="알림 접근을 허용해 주세요. 설정에서 Loopnote의 ‘알림 접근’을 켜야 재생 중인 유튜브를 찾을 수 있어요.";
+    public static final String ACCESS_MESSAGE="알림 접근을 허용해 주세요. 설정에서 유튜브구간반복의 ‘알림 접근’을 켜야 재생 중인 유튜브를 찾을 수 있어요.";
     private String videoId="",identity="",error="";
     private boolean active,seeking,verified,acknowledged,awaitingPlay,checkingEnd,resumeOnly;
     private long start,end,seekIssued,seekTarget,playIssued,endCheckIssued,lastActualPosition,progressIssued;
@@ -55,7 +55,7 @@ public final class YouTubeRemote {
     /**
      * Earlier versions bound YouTube's MediaBrowserService. Current YouTube refuses
      * that bind, and each retry briefly started YouTube's media service, which
-     * interrupted background playback. Loopnote now only reads the session YouTube
+     * interrupted background playback. the app now only reads the session YouTube
      * already publishes, which needs notification access and never touches YouTube
      * until the user starts a loop.
      */
@@ -127,7 +127,7 @@ public final class YouTubeRemote {
         }
         if (published == null) {
             if (!id.equals(sharedVideoId) || (!sharedIdentity.isEmpty() && !sharedIdentity.equals(signature))) {
-                throw new Exception("현재 영상에서 공유 → Loopnote로 다시 열어 주세요.");
+                throw new Exception("현재 영상에서 공유 → 유튜브구간반복으로 다시 열어 주세요.");
             }
             sharedIdentity = signature;
         }
@@ -160,7 +160,7 @@ public final class YouTubeRemote {
     }
     public JSONObject startSequence(Object owner,String id,boolean shared,JSONArray ranges,int repetitions)throws Exception {
         if (active && playbackOwner != owner) {
-            throw new Exception("다른 Loopnote 창에서 반복 중이에요. 그 창에서 먼저 반복을 꺼 주세요.");
+            throw new Exception("다른 유튜브구간반복 창에서 반복 중이에요. 그 창에서 먼저 반복을 꺼 주세요.");
         }
         try {
             stop();

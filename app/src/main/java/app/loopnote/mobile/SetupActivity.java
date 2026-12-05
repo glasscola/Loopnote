@@ -30,14 +30,15 @@ public final class SetupActivity extends Activity {
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);getWindow().setStatusBarColor(background);getWindow().setNavigationBarColor(background);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         ScrollView scroll=new ScrollView(this);scroll.setBackgroundColor(background);scroll.setFillViewport(true);
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(24),dp(28),dp(24),dp(28));scroll.addView(root);setContentView(scroll);
-        root.addView(text("LOOPNOTE  /  시작 설정",12,mint,true));
+        root.addView(text(getString(R.string.app_name),14,mint,true));
         TextView title=text("사용 설정",28,white,true);add(root,title,14,10);
-        add(root,text("표시 권한 · 저장 · 유튜브 재생 감지",14,muted,false),0,20);
+        add(root,text("표시 권한 · 저장 · 재생 감지",14,muted,false),0,20);
         LinearLayout overlay=card();root.addView(overlay);
         overlay.addView(text("01  다른 앱 위에 표시",18,white,true));
-        add(overlay,text("유튜브 화면 옆에 아이콘을 띄우고, 누르면 작은 앱 창을 열어요.",13,muted,false),9,12);
+        add(overlay,text("유튜브 위에 아이콘을 표시해요. 아이콘을 누르면 작은 창이 열려요.",13,muted,false),9,12);
         overlayStatus=text("상태 확인 중…",13,mint,true);overlay.addView(overlayStatus);
         Button permission=button("설정하러 가기",false);add(overlay,permission,10,0);permission.setOnClickListener(view->openOverlaySettings());
         LinearLayout storage=card();add(root,storage,16,0);
@@ -47,12 +48,12 @@ public final class SetupActivity extends Activity {
         retry=button("저장 기능 다시 확인",false);add(storage,retry,10,0);retry.setOnClickListener(view->checkStorage());
         Button details=button("앱 저장공간 설정 열기",false);add(storage,details,6,0);details.setOnClickListener(view->openAppSettings());
         LinearLayout access=card();add(root,access,16,0);
-        access.addView(text("03  유튜브 재생 감지 (알림 접근)",18,white,true));
-        add(access,text("재생 중인 유튜브를 찾아 구간으로 이동시키는 데 필요해요. 알림 내용은 읽거나 저장하지 않아요. 설정 목록에서 ‘Loopnote’를 켜 주세요.",13,muted,false),9,12);
+        access.addView(text("03  알림 접근",18,white,true));
+        add(access,text("재생 중인 유튜브를 찾아 구간으로 이동시키는 데 필요해요. 알림 내용은 읽거나 저장하지 않아요. 설정 목록에서 ‘유튜브구간반복’을 켜 주세요.",13,muted,false),9,12);
         accessStatus=text("상태 확인 중…",13,mint,true);access.addView(accessStatus);
         Button accessButton=button("알림 접근 설정 열기",false);add(access,accessButton,10,0);accessButton.setOnClickListener(view->openNotificationAccess(this));
-        add(access,text("스위치가 회색이거나 ‘제한된 설정’이라고 나오면: 아래 버튼으로 앱 정보를 연 뒤 오른쪽 위 ⋮ → ‘제한된 설정 허용’을 누르고 다시 켜 주세요. (웹에서 받은 APK라 Android가 막아 둔 거예요.)",12,muted,false),12,0);
-        Button restricted=button("앱 정보 열기 (제한된 설정 허용)",false);add(access,restricted,6,0);restricted.setOnClickListener(view->openAppSettings());
+        add(access,text("스위치가 회색이면 앱 정보를 열고 오른쪽 위 ⋮에서 ‘제한된 설정 허용’을 선택한 뒤 다시 켜 주세요.",12,muted,false),12,0);
+        Button restricted=button("앱 정보 열기",false);add(access,restricted,6,0);restricted.setOnClickListener(view->openAppSettings());
         start=button("설정 완료 · 앱 시작",true);add(root,start,24,0);start.setOnClickListener(view->complete());
         add(root,text("앱 안의 설정 버튼에서 이 화면을 다시 열 수 있어요. 저장소 설정에서는 ‘데이터 삭제’를 누르면 저장 구간도 지워집니다.",11,muted,false),14,0);
         updatePermission();checkStorage();
@@ -69,14 +70,14 @@ public final class SetupActivity extends Activity {
         final boolean passed=success;final String detail=error;runOnUiThread(()->{if(isFinishing()||isDestroyed())return;checking=false;storageOk=passed;retry.setEnabled(true);storageStatus.setText(passed?"✓ 저장·읽기 확인 완료":"저장 점검 실패 · "+detail);storageStatus.setTextColor(passed?mint:Color.rgb(166,41,58));updateStart();});
     });}
     private void openOverlaySettings(){try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(Exception error){Toast.makeText(this,"기기 설정에서 ‘다른 앱 위에 표시’를 찾아주세요.",Toast.LENGTH_LONG).show();}}
-    /** Opens Loopnote's own notification-access switch where supported, else the list. */
+    /** Opens the app's own notification-access switch where supported, else the list. */
     static void openNotificationAccess(Context context){
         Intent list=new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if(android.os.Build.VERSION.SDK_INT>=30){
             Intent detail=new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,new android.content.ComponentName(context,MediaAccessService.class).flattenToString()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try{context.startActivity(detail);return;}catch(Exception unsupported){}
         }
-        try{context.startActivity(list);}catch(Exception error){Toast.makeText(context,"기기 설정에서 ‘알림 접근’ 또는 ‘기기 및 앱 알림’을 찾아 Loopnote를 켜 주세요.",Toast.LENGTH_LONG).show();}
+        try{context.startActivity(list);}catch(Exception error){Toast.makeText(context,"기기 설정에서 ‘알림 접근’ 또는 ‘기기 및 앱 알림’을 찾아 유튜브구간반복을 켜 주세요.",Toast.LENGTH_LONG).show();}
     }
     static void openAppDetails(Context context){try{context.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+context.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}catch(Exception error){Toast.makeText(context,"앱 정보를 열지 못했어요.",Toast.LENGTH_LONG).show();}}
     private void openAppSettings(){try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}catch(Exception error){Toast.makeText(this,"앱 설정을 열지 못했어요.",Toast.LENGTH_LONG).show();}}

@@ -50,7 +50,7 @@
  // Adds bookmarks from a backup without touching or replacing existing ones.
  function mergeBackup(videos, backup){
   const incoming=Array.isArray(backup)?backup:backup&&backup.app==='Loopnote'&&Array.isArray(backup.videos)?backup.videos:null;
-  if(!incoming)throw Error('Loopnote 백업 파일이 아니에요.');
+  if(!incoming)throw Error('유튜브구간반복 백업 파일이 아니에요.');
   const result={changed:[],addedVideos:0,addedLoops:0};
   for(const video of cleanLibrary(incoming)){
    const existing=videos.find(v=>v.id===video.id);
