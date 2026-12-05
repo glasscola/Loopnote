@@ -434,7 +434,7 @@ function renderQuick(){
  document.body.classList.toggle('quick-manual',state==='manual');
  if(state==='manual')return;
  const problem=playbackMessage&&!/^반복을 껐어요|^설정을 바꿨어요/.test(playbackMessage)?playbackMessage:(!engine.active&&remoteSnapshot?.error)||'';
- let text='',link=null,buttons='',active=false,error=false;
+ let text='',links=[],buttons='',active=false,error=false,chips=false,ready=true;
  if(state==='source'){text='현재 유튜브 영상에서 공유 → Loopnote로 다시 열어 주세요.';error=true;}
  else if(state==='looping'){
   active=true;
@@ -444,29 +444,38 @@ function renderQuick(){
   if(!remoteSnapshot?.confirmed)text='구간으로 이동 중…';
   else if(run)text=`${run.loops.map(l=>l.name).join(' → ')} 반복 중${progress(run.count)}`;
   else text=`${quickLoop?'':(draft.name?draft.name+' · ':'')}${C.fmt(draft.start)}–${C.fmt(draft.end)} 반복 중${progress(draft.count)}`;
-  buttons=quickButton('startLoop','반복 끄기',true)+(quickLoop?quickButton('quickSave','북마크에 저장'):'');
+  buttons=quickButton('startLoop','반복 끄기',true);
+  if(quickLoop)links=[['quickSave','북마크에 저장']];
  }else if(state==='marking'){
   const now=nowTicks();
   text=`${C.fmt(marking.start)}부터 · 지금 ${now===null?'—':C.fmt(now)}`;active=true;
   buttons=quickButton('markEnd','여기까지 반복',true)+quickButton('cancelMark','취소');
  }else if(state==='unsaved'){
-  text=problem||`${C.fmt(quickLoop.start)}–${C.fmt(quickLoop.end)} · 저장 안 함`;error=!!problem;
-  link={action:'quickDiscard',label:'버리기'};
-  buttons=quickButton('quickRetry','다시 반복')+quickButton('quickSave','북마크에 저장',true);
+  text=problem||`${C.fmt(quickLoop.start)}–${C.fmt(quickLoop.end)}`;error=!!problem;
+  links=[['quickSave','저장'],['quickEdit','수정'],['quickDiscard','삭제']];
+  buttons=quickButton('quickRetry','다시 반복',true);
  }else if(state==='library'){
-  text=problem||`저장한 구간 ${n}개${remoteSnapshot?.completed?` · ${remoteSnapshot.completed}회 반복 완료`:''}`;error=!!problem;
-  buttons=quickButton('openBookmarks',`북마크 ${n}개 보기`,true)+quickButton('quickNew','+ 새 구간');
+  // A·B·C are tapped right here, in play order; "반복" starts them.
+  const choice=bookmarkChoice(current),ids=[...choice.ids],picked=C.bookmarkSelection(current,ids),numbers=C.selectionNumbers(current,ids);
+  ready=picked.length>0;chips=true;
+  text=problem||(ready?`${picked.map(l=>l.name).join(' → ')} · ${choice.count===null?'무한':choice.count+'회'}`:'반복할 구간을 순서대로 누르세요');error=!!problem;
+  links=[['quickNew','+ 새 구간']];
+  const list=[...current.loops].sort((a,b)=>a.start-b.start||a.end-b.end).map(l=>{const k=numbers.get(l.id);
+   return `<button class="quick-chip${k?' on':''}" data-quick-choice="${esc(l.id)}" aria-pressed="${!!k}" aria-label="${esc(l.name)}${k?` ${k}번째`:''}">${k?`<b>${C.orderLabel(k)}</b>`:''}${esc(l.name)}</button>`;}).join('');
+  buttons=`<div class="quick-chips">${list}</div><button class="button primary quick-repeat" data-action="quickRepeat">반복</button>`;
  }else{
   text=problem||(n?'새 구간 만들기':'이 영상에 저장한 구간이 없어요');error=!!problem;
-  if(n)link={action:'quickNewBack',label:'← 북마크'};
+  if(n)links=[['quickNewBack','← 구간 목록']];
   buttons=quickButton('markStart','여기서 구간 시작',true)+quickButton('quickManual','시간 직접 입력');
  }
  const status=$('#quickStatus');status.textContent=text;status.classList.toggle('active',active&&!error);status.classList.toggle('error',error);
- const linkButton=$('#quickLink');linkButton.classList.toggle('hidden',!link);
- if(link){linkButton.textContent=link.label;linkButton.dataset.action=link.action;}
+ const linkHtml=links.map(([action,label])=>`<button class="quick-link" type="button" data-action="${action}">${esc(label)}</button>`).join('');
+ const linkBox=$('#quickLinks');if(linkBox.dataset.key!==linkHtml){linkBox.innerHTML=linkHtml;linkBox.dataset.key=linkHtml;}
  // Rebuild the buttons only when they change: replacing them mid-tap would swallow the click.
- const box=$('#quickButtons');if(box.dataset.key!==buttons){box.innerHTML=buttons;box.dataset.key=buttons;}
- for(const b of box.querySelectorAll('button'))b.disabled=starting||explicitSaving;
+ const box=$('#quickButtons');box.classList.toggle('chips-mode',chips);
+ if(box.dataset.key!==buttons){const scroll=box.querySelector('.quick-chips')?.scrollLeft||0;box.innerHTML=buttons;box.dataset.key=buttons;const row=box.querySelector('.quick-chips');if(row)row.scrollLeft=scroll;}
+ for(const b of box.querySelectorAll('button'))b.disabled=starting||explicitSaving||(b.dataset.action==='quickRepeat'&&!ready);
+ for(const b of linkBox.querySelectorAll('button'))b.disabled=starting||explicitSaving;
 }
 async function markStart(){
  if(starting)return;
@@ -537,16 +546,7 @@ function updateMini(){if(!draft)return;$('#miniTitle').textContent=draft.name||c
 async function minimize(){return minimizeFloatingPanel();}
 function restore(){mini=false;document.body.classList.remove('mini-mode');$('#miniPlayer').classList.add('hidden');}
 async function minimizeFloatingPanel(){await captureDraft();if(floatingPanel)await native('collapsePanel');else await native('showBubble');}
-async function closeFloatingPanel(force=false){
- if(!force&&quickLoop&&editorOpen&&!explicitSaving){
-  showActions('저장하지 않은 구간이 있어요',[
-   {label:'북마크에 저장하고 닫기',run:async()=>{if(await quickSave())closeFloatingPanel(true);}},
-   {label:'저장하지 않고 닫기',danger:true,run:()=>closeFloatingPanel(true)},
-   {label:'취소',run:()=>{}}]);
-  return;
- }
- stopPlayback();await captureDraft();await native('closeOverlay');
-}
+async function closeFloatingPanel(){stopPlayback();await captureDraft();await native('closeOverlay');}
 async function retireFloatingPanel(){stopPlayback();await captureDraft();await native('retirePanel');}
 window.minimizeFloatingPanel=minimizeFloatingPanel;window.closeFloatingPanel=closeFloatingPanel;window.retireFloatingPanel=retireFloatingPanel;
 window.onNativePip=active=>{mini=active;document.body.classList.toggle('native-pip',active);if(active){document.body.classList.add('mini-mode');$('#miniPlayer').classList.add('hidden');document.body.classList.remove('no-scroll');}else{document.body.classList.remove('mini-mode');if(editorOpen)document.body.classList.add('no-scroll');}};
@@ -567,11 +567,12 @@ window.onFloatingBack=()=>{
  if(marking||quickManual||quickNew){marking=null;quickManual=false;quickNew=false;renderSettings();return;}
  minimizeFloatingPanel();
 };
-// The overlay header's "북마크" button: open the list, or fold it back.
-window.onHeaderBookmark=()=>{
+// The overlay header's "크게 보기 / 작게 보기" button.
+window.onHeaderExpand=()=>{
  if(!editorOpen)return;
- if(document.body.classList.contains('expanded')){backFromDialog();setExpanded(false);}
- else openBookmarks();
+ if(document.body.classList.contains('expanded')){backFromDialog();setExpanded(false);return;}
+ if(current.loops.length&&!sourceChanged)openBookmarks();
+ else{setExpanded(true);setBookmarkView(false);}
 };
 function setExpanded(expanded){if(!expanded)setBookmarkView(false);document.body.classList.toggle('expanded',expanded);if(draft){writeDigits('start',draft.start);writeDigits('end',draft.end);}$('#expandButton').setAttribute('aria-expanded',expanded);$('#expandButton').textContent=expanded?'⌄':'⌃';if(floatingPanel)native('panelExpanded',{expanded});}
 window.setPanelExpanded=expanded=>{if(!expanded)setBookmarkView(false);document.body.classList.toggle('expanded',expanded);if(draft){writeDigits('start',draft.start);writeDigits('end',draft.end);}};
@@ -767,7 +768,7 @@ document.addEventListener('click',e=>{
  paintChoiceOrder(video, $(inLibrary ? '#detailBookmarks' : '#savedLoopList'));
  updateBookmarkControls(video, $(inLibrary ? '#detailSequenceControls' : '#overlaySequenceControls'), inLibrary);
  return;
-}if(b.dataset.action){actions[b.dataset.action]?.();return;}if(b.dataset.preset)return selectBookmark(b.dataset.owner,b.dataset.preset);if(b.dataset.video)return showDetail(b.dataset.video);if(b.dataset.edit)return selectBookmark(b.dataset.owner,b.dataset.edit);if(b.dataset.play)return openEditor(detailId,b.dataset.play,true);if(b.dataset.menu)return loopMenu(b.dataset.owner,b.dataset.menu);if(b.dataset.nudge)nudge(b.dataset.nudge);});
+}if(b.dataset.quickChoice){if(!editorOpen||sourceChanged||starting)return;const c=bookmarkChoice(current),k=b.dataset.quickChoice;if(!current.loops.some(l=>l.id===k))return;if(c.ids.has(k))c.ids.delete(k);else c.ids.add(k);renderPresets();renderSettings();return;}if(b.dataset.action){actions[b.dataset.action]?.();return;}if(b.dataset.preset)return selectBookmark(b.dataset.owner,b.dataset.preset);if(b.dataset.video)return showDetail(b.dataset.video);if(b.dataset.edit)return selectBookmark(b.dataset.owner,b.dataset.edit);if(b.dataset.play)return openEditor(detailId,b.dataset.play,true);if(b.dataset.menu)return loopMenu(b.dataset.owner,b.dataset.menu);if(b.dataset.nudge)nudge(b.dataset.nudge);});
 document.addEventListener('change', event => {
  const select = event.target.closest('[data-sequence-count]');
  if (!select) return;
@@ -906,6 +907,8 @@ Object.assign(actions,{markStart,markEnd,quickSave,quickRetry,overlayNewLoop,
  quickManual:()=>{quickManual=true;quickNew=false;playbackMessage='';renderSettings();},
  quickBack:()=>{quickManual=false;renderSettings();},
  quickDiscard:()=>{quickLoop=null;playbackMessage='';renderSettings();},
+ quickEdit:()=>{if(!quickLoop)return;draft={...draft,start:quickLoop.start,end:quickLoop.end};quickLoop=null;quickManual=true;playbackMessage='';syncForm();captureDraft();},
+ quickRepeat:()=>{if(current)repeatBookmarks(current.id,false);},
 });
 Object.assign(actions,{openSettings,exportBackup,importBackup,copyErrorLog,
  settingsPermissions:()=>{$('#actionDialog').close();native('openSetup');},

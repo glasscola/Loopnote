@@ -65,7 +65,7 @@ final class FloatingPanel {
         FrameLayout.LayoutParams body=new FrameLayout.LayoutParams(-1,-1);body.topMargin=dp(40);root.addView(web,body);
         LinearLayout bar=new LinearLayout(ui);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setBackgroundColor(Color.rgb(229,242,255));bar.setPadding(dp(12),0,dp(4),0);
         TextView grip=new TextView(ui);grip.setText("⠿");grip.setTextColor(Color.rgb(75,111,159));grip.setGravity(Gravity.CENTER_VERTICAL);bar.addView(grip,new LinearLayout.LayoutParams(0,dp(40),1));
-        expand=headerButton("북마크","북마크 보기",14);expand.setTypeface(null,android.graphics.Typeface.BOLD);bar.addView(expand,new LinearLayout.LayoutParams(dp(72),dp(40)));expand.setOnClickListener(v->{if(ready)js("window.onHeaderBookmark&&onHeaderBookmark()");else setExpanded(!expanded);});
+        expand=headerButton("⌃ 크게 보기","창 크게 보기",13);expand.setTypeface(null,android.graphics.Typeface.BOLD);bar.addView(expand,new LinearLayout.LayoutParams(dp(96),dp(40)));expand.setOnClickListener(v->{if(ready)js("window.onHeaderExpand&&onHeaderExpand()");else setExpanded(!expanded);});
         Button min=headerButton("—","아이콘으로 접기",18);bar.addView(min,new LinearLayout.LayoutParams(dp(42),dp(40)));min.setOnClickListener(v->js("minimizeFloatingPanel()"));
         Button x=headerButton("×","Loopnote 아이콘과 창 종료",23);bar.addView(x,new LinearLayout.LayoutParams(dp(42),dp(40)));x.setOnClickListener(v->js("closeFloatingPanel()"));
         root.addView(bar,new FrameLayout.LayoutParams(-1,dp(40)));
@@ -85,7 +85,7 @@ final class FloatingPanel {
     private Button headerButton(String label,String description,int size){Button b=new Button(ui);b.setText(label);b.setContentDescription(description);b.setTextSize(size);b.setTextColor(Color.rgb(28,71,130));b.setBackgroundColor(Color.TRANSPARENT);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(0,0,0,0);return b;}
     void resize(boolean center){android.util.DisplayMetrics m=new android.util.DisplayMetrics();windows.getDefaultDisplay().getMetrics(m);position.width=Math.min((int)(m.widthPixels*.92f),dp(520));position.height=expanded?Math.min((int)(m.heightPixels*.70f),dp(650)):dp(164);if(center){position.x=(m.widthPixels-position.width)/2;position.y=m.heightPixels-position.height-dp(32);}clamp();relayout();}
     private void relayout(){if(!visible)return;try{windows.updateViewLayout(root,position);}catch(RuntimeException detached){visible=false;}}
-    private void setExpanded(boolean value){expanded=value;expand.setText(value?"접기":"북마크");expand.setContentDescription(value?"작은 창으로 접기":"북마크 보기");resize(true);js("setPanelExpanded("+value+")");}
+    private void setExpanded(boolean value){expanded=value;expand.setText(value?"⌄ 작게 보기":"⌃ 크게 보기");expand.setContentDescription(value?"창 작게 보기":"창 크게 보기");resize(true);js("setPanelExpanded("+value+")");}
     private void clamp(){android.util.DisplayMetrics m=new android.util.DisplayMetrics();windows.getDefaultDisplay().getMetrics(m);position.x=Math.max(0,Math.min(m.widthPixels-position.width,position.x));position.y=Math.max(dp(24),Math.min(m.heightPixels-position.height-dp(24),position.y));}
     void show(){if(destroyed)return;updateSession();if(!visible){windows.addView(root,position);visible=true;web.onResume();js("window.setPanelVisible&&setPanelVisible(true)");}}
     void hide(){if(visible){visible=false;js("window.setPanelVisible&&setPanelVisible(false)");try{windows.removeView(root);}catch(RuntimeException alreadyRemoved){}}}
