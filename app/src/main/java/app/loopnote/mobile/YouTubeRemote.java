@@ -138,7 +138,7 @@ public final class YouTubeRemote {
     }
     public JSONObject snapshot(String id,boolean shared)throws Exception{
         if (active) {
-            if (!videoId.equals(id)) throw new Exception("현재 재생 중인 영상에서 북마크를 열어 주세요.");
+            if (!videoId.equals(id)) throw new Exception("현재 재생 중인 영상에서 구간을 열어 주세요.");
             // While looping, the ticker already verifies the session (with a grace
             // period). Re-binding here would stop playback on a momentary metadata gap.
             try {

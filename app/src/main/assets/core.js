@@ -2,6 +2,10 @@
  'use strict';
  const fmt = ticks => { const n=Math.max(0,Math.round(Number(ticks)||0)); return `${String(Math.floor(n/600)).padStart(2,'0')}:${String(Math.floor(n/10)%60).padStart(2,'0')}.${n%10}`; };
  const fmtHours=ticks=>{const n=Math.max(0,Math.round(Number(ticks)||0));return `${String(Math.floor(n/36000)).padStart(2,'0')}:${String(Math.floor(n/600)%60).padStart(2,'0')}:${String(Math.floor(n/10)%60).padStart(2,'0')}.${n%10}`;};
+ // Short clock for names: 72.4s -> "1:12", 1h2m3s -> "1:02:03".
+ const clock=ticks=>{const s=Math.floor(Math.max(0,Math.round(Number(ticks)||0))/10),h=Math.floor(s/3600),m=Math.floor(s/60)%60,r=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${r}`:`${m}:${r}`;};
+ // A new range is named by its times, so the chips say where they are: "1:12~1:41".
+ const rangeName=(start,end)=>`${clock(start)}~${clock(end)}`;
  function parseTime(value){const text=String(value).trim(),h=/^(\d{2,3}):([0-5]\d):([0-5]\d)\.(\d)$/.exec(text);if(h)return Number(h[1])*36000+Number(h[2])*600+Number(h[3])*10+Number(h[4]);const m=/^(\d{1,5}):([0-5]\d)\.(\d)$/.exec(text);return m?Number(m[1])*600+Number(m[2])*10+Number(m[3]):null;}
  function timeFromDigits(values,hours=false){if(!Array.isArray(values)||values.length<5||values.length>8||values.some(v=>!/^\d?$/.test(String(v))))return null;const digits=values.map(v=>v||'0').join('');return hours?parseTime(digits.slice(0,-5)+':'+digits.slice(-5,-3)+':'+digits.slice(-3,-1)+'.'+digits.slice(-1)):parseTime(digits.slice(0,-3)+':'+digits.slice(-3,-1)+'.'+digits.slice(-1));}
 
@@ -85,5 +89,5 @@
    }return null;
   }
  }
- const api={fmt,fmtHours,parseTime,timeFromDigits,parseLink,validate,atCurrentTime,bookmarkSelection,cleanLibrary,orderLabel,selectionNumbers,acceptTitle,backupFile,mergeBackup,LoopEngine};if(typeof module!=='undefined')module.exports=api;root.LoopCore=api;
+ const api={fmt,fmtHours,clock,rangeName,parseTime,timeFromDigits,parseLink,validate,atCurrentTime,bookmarkSelection,cleanLibrary,orderLabel,selectionNumbers,acceptTitle,backupFile,mergeBackup,LoopEngine};if(typeof module!=='undefined')module.exports=api;root.LoopCore=api;
 })(typeof window!=='undefined'?window:globalThis);
