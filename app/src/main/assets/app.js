@@ -48,7 +48,7 @@ function renderHome(){
  const items=sorted().filter(matches);$('#videoCount').textContent=videos.length;$('#sideCount').textContent=videos.reduce((sum,v)=>sum+v.loops.length,0);
  $('#searchInput').classList.toggle('hidden',videos.length<2);
  $('#videoGrid').innerHTML=items.length?items.map(v=>{const last=v.loops.find(l=>l.id===v.lastId)||v.loops[0];return `<button class="video-card" data-video="${v.id}"><div class="thumbnail" style="display:grid;place-items:center;color:var(--blue)">${icon('loop')}</div><div class="card-content"><div class="card-title${v.title?'':' untitled'}">${esc(videoName(v))}</div><div class="card-meta">${last?'<strong>'+esc(last.name)+'</strong>':''}${last?C.fmt(last.start)+' → '+C.fmt(last.end):'구간 설정'}</div><div class="card-sub">저장 구간 ${v.loops.length}개</div></div><span>›</span></button>`;}).join('')
-  :query?'<div class="empty-state"><strong>검색 결과가 없어요</strong><p>영상 제목이나 북마크 이름으로 찾아보세요.</p></div>'
+  :query?'<div class="empty-state"><strong>검색 결과가 없어요</strong><p>영상 제목이나 구간 이름으로 찾아보세요.</p></div>'
   :'<div class="empty-state"><strong>저장한 구간이 없어요</strong><p>유튜브 영상에서 공유하거나 링크를 추가하세요.</p></div>';
 }
 function home(){if(editorOpen)closeEditor();detailId=null;$('#homeView').classList.remove('hidden');$('#detailView').classList.add('hidden');renderHome();}
@@ -256,13 +256,13 @@ async function repeatBookmarks(videoId, inLibrary) {
       (inLibrary ? detailId !== videoId : current !== video)) return;
   if (inLibrary) {
    if (!nativeAvailable) return toast('Android 앱에서 유튜브를 열어 주세요.');
-   showActions('유튜브에서 공유 → Loopnote로 연 뒤 북마크를 누르세요.', [
+   showActions('유튜브에서 공유 → Loopnote로 연 뒤 구간을 누르세요.', [
     {label:'유튜브 열기', run:()=>native('openYoutube',{url:'https://www.youtube.com/watch?v='+videoId})}
    ]);
    return;
   }
   activeSequence = { videoId, loops, count };
-  quickLoop = null; marking = null; quickManual = false; quickNew = false;
+  marking = null; quickManual = false; quickNew = false;
   const snapshot = await remoteRequest('mediaStartSequence', {
    ranges: loops.map(loop => ({ startMs: loop.start * 100, endMs: loop.end * 100 })),
    count: count ?? 0
@@ -355,6 +355,11 @@ function applyRemote(snapshot){rememberTitle(snapshot);remoteSnapshot=snapshot;p
 async function startLoop(){
  if(starting)return;
  if(sourceChanged)return toast('현재 유튜브 영상에서 공유 → Loopnote로 열어 주세요.');
+ // Small window, typed times: save the range right away and play it like any chip.
+ if(floatingPanel&&quickManual&&!engine.active&&!document.body.classList.contains('expanded')){
+  const error=C.validate(draft,loadedDuration);if(error)return toast(error);
+  const loop=await saveRange(draft.start,draft.end);if(loop)playOnly(loop);return;
+ }
  const generation=editorGeneration;
  const wasActive=engine.active;
  const error=wasActive?'':C.validate(draft,loadedDuration);
@@ -376,8 +381,6 @@ async function startLoop(){
   const snapshot=await remoteRequest('mediaStart',{startMs:draft.start*100,endMs:draft.end*100,count:draft.count??0});
   if(!stillCurrent())return;
   activeSequence=null;
-  const savedLoop=current.loops.find(l=>l.id===selectedId);
-  quickLoop=floatingPanel&&!(savedLoop&&equalLoop(savedLoop,draft))?{start:draft.start,end:draft.end}:null;
   marking=null;quickManual=false;quickNew=false;
   applyRemote(snapshot);
   const recordLast=!!selectedId&&current.lastId!==selectedId;
@@ -415,54 +418,63 @@ function updateSourceError(message) {
 }
 
 // ---- Collapsed overlay: the buttons depend on what the user can do next. ----
-let marking=null,quickLoop=null,quickManual=false,quickNew=false;
-function resetQuick(){marking=null;quickLoop=null;quickManual=false;quickNew=false;}
+// Every range made here is saved at once (named by its times), so there is no
+// "unsaved" state to decide about; rename or delete it later by holding its chip.
+let marking=null,quickManual=false,quickNew=false;
+function resetQuick(){marking=null;quickManual=false;quickNew=false;}
 function quickState(){
  if(sourceChanged)return 'source';
  if(engine.active)return 'looping';
  if(marking)return 'marking';
- if(quickLoop)return 'unsaved';
  if(quickManual)return 'manual';
  if(current.loops.length&&!quickNew)return 'library';
  return 'new';
 }
 const quickButton=(action,label,primary=false)=>`<button class="button ${primary?'primary':'secondary'}" data-action="${action}">${esc(label)}</button>`;
 function nowTicks(){return remoteSnapshot?Math.round(remoteSnapshot.positionMs/100):null;}
+function runningHere(){return activeSequence?.videoId===current?.id?activeSequence:null;}
+function playingLoop(){const run=runningHere();if(!run)return null;return run.loops[Math.min(remoteSnapshot?.rangeIndex??0,run.loops.length-1)]||null;}
+// The chips in timeline order: ①② = play order, a filled chip = the one playing now.
+function chipRow(){
+ const ids=[...bookmarkChoice(current).ids],numbers=C.selectionNumbers(current,ids),now=engine.active&&remoteSnapshot?.confirmed?playingLoop()?.id:null;
+ return `<div class="quick-chips">${[...current.loops].sort((a,b)=>a.start-b.start||a.end-b.end).map(l=>{const k=numbers.get(l.id);
+  return `<button class="quick-chip${k?' on':''}${l.id===now?' playing':''}" data-quick-choice="${esc(l.id)}" aria-pressed="${!!k}" aria-label="${esc(l.name)}${k?` ${k}번째`:''}${l.id===now?' 재생 중':''}">${k?`<b>${C.orderLabel(k)}</b>`:''}${esc(l.name)}</button>`;}).join('')}</div>`;
+}
+const NUDGE_STEP=5;// 0.5 s
 function renderQuick(){
  if(!floatingPanel||!editorOpen||!current||!draft)return;
  const state=quickState(),n=current.loops.length;
  document.body.classList.toggle('quick-manual',state==='manual');
  if(state==='manual')return;
  const problem=playbackMessage&&!/^반복을 껐어요|^설정을 바꿨어요/.test(playbackMessage)?playbackMessage:(!engine.active&&remoteSnapshot?.error)||'';
- let text='',links=[],buttons='',active=false,error=false,chips=false,ready=true;
+ let text='',links=[],buttons='',active=false,error=false,chips=false,ready=true,nudge='';
  if(state==='source'){text='현재 유튜브 영상에서 공유 → Loopnote로 다시 열어 주세요.';error=true;}
  else if(state==='looping'){
   active=true;
-  const run=activeSequence?.videoId===current.id?activeSequence:null;
-  const done=remoteSnapshot?.completed||0;
-  const progress=count=>count===null?(done?` · ${done}회 완료`:''):` · ${done+1}/${count}회`;
-  if(!remoteSnapshot?.confirmed)text='구간으로 이동 중…';
-  else if(run)text=`${run.loops.map(l=>l.name).join(' → ')} 반복 중${progress(run.count)}`;
-  else text=`${quickLoop?'':(draft.name?draft.name+' · ':'')}${C.fmt(draft.start)}–${C.fmt(draft.end)} 반복 중${progress(draft.count)}`;
-  buttons=quickButton('startLoop','반복 끄기',true);
-  if(quickLoop)links=[['quickSave','북마크에 저장']];
+  const run=runningHere(),done=remoteSnapshot?.completed||0;
+  const progress=count=>count===null?(done?` · ${done}회`:''):` · ${Math.min(done+1,count)}/${count}회`;
+  if(run){
+   const loop=playingLoop();
+   text=!remoteSnapshot?.confirmed?'구간으로 이동 중…':`${loop.name===C.rangeName(loop.start,loop.end)?'':loop.name+' · '}${C.fmt(loop.start)}–${C.fmt(loop.end)}${progress(run.count)}`;
+   links=[['restartRange','↺ 처음부터']];chips=true;
+   buttons=chipRow()+'<button class="button primary quick-repeat" data-action="startLoop">끄기</button>';
+   nudge=[['start',-1,'시작 −0.5'],['start',1,'시작 +0.5'],['end',-1,'끝 −0.5'],['end',1,'끝 +0.5']]
+    .map(([f,d,label])=>`<button type="button" data-range-nudge="${f}:${d*NUDGE_STEP}">${label}</button>`).join('');
+  }else{
+   text=!remoteSnapshot?.confirmed?'구간으로 이동 중…':`${draft.name?draft.name+' · ':''}${C.fmt(draft.start)}–${C.fmt(draft.end)} 반복 중${progress(draft.count)}`;
+   buttons=quickButton('startLoop','반복 끄기',true);
+  }
  }else if(state==='marking'){
   const now=nowTicks();
   text=`${C.fmt(marking.start)}부터 · 지금 ${now===null?'—':C.fmt(now)}`;active=true;
   buttons=quickButton('markEnd','여기까지 반복',true)+quickButton('cancelMark','취소');
- }else if(state==='unsaved'){
-  text=problem||`${C.fmt(quickLoop.start)}–${C.fmt(quickLoop.end)}`;error=!!problem;
-  links=[['quickSave','저장'],['quickEdit','수정'],['quickDiscard','삭제']];
-  buttons=quickButton('quickRetry','다시 반복',true);
  }else if(state==='library'){
   // A·B·C are tapped right here, in play order; "반복" starts them.
-  const choice=bookmarkChoice(current),ids=[...choice.ids],picked=C.bookmarkSelection(current,ids),numbers=C.selectionNumbers(current,ids);
+  const choice=bookmarkChoice(current),picked=C.bookmarkSelection(current,[...choice.ids]);
   ready=picked.length>0;chips=true;
-  text=problem||(ready?`${picked.map(l=>l.name).join(' → ')} · ${choice.count===null?'무한':choice.count+'회'}`:'반복할 구간을 순서대로 누르세요');error=!!problem;
+  text=problem||(ready?`${picked.map(l=>l.name).join(' → ')} · ${choice.count===null?'무한':choice.count+'회'}`:'순서대로 누르세요 · 길게 누르면 수정');error=!!problem;
   links=[['quickNew','+ 새 구간']];
-  const list=[...current.loops].sort((a,b)=>a.start-b.start||a.end-b.end).map(l=>{const k=numbers.get(l.id);
-   return `<button class="quick-chip${k?' on':''}" data-quick-choice="${esc(l.id)}" aria-pressed="${!!k}" aria-label="${esc(l.name)}${k?` ${k}번째`:''}">${k?`<b>${C.orderLabel(k)}</b>`:''}${esc(l.name)}</button>`;}).join('');
-  buttons=`<div class="quick-chips">${list}</div><button class="button primary quick-repeat" data-action="quickRepeat">반복</button>`;
+  buttons=chipRow()+'<button class="button primary quick-repeat" data-action="quickRepeat">반복</button>';
  }else{
   text=problem||(n?'새 구간 만들기':'이 영상에 저장한 구간이 없어요');error=!!problem;
   if(n)links=[['quickNewBack','← 구간 목록']];
@@ -474,9 +486,20 @@ function renderQuick(){
  // Rebuild the buttons only when they change: replacing them mid-tap would swallow the click.
  const box=$('#quickButtons');box.classList.toggle('chips-mode',chips);
  if(box.dataset.key!==buttons){const scroll=box.querySelector('.quick-chips')?.scrollLeft||0;box.innerHTML=buttons;box.dataset.key=buttons;const row=box.querySelector('.quick-chips');if(row)row.scrollLeft=scroll;}
- for(const b of box.querySelectorAll('button'))b.disabled=starting||explicitSaving||(b.dataset.action==='quickRepeat'&&!ready);
+ const nudgeBox=$('#quickNudge');nudgeBox.classList.toggle('hidden',!nudge);$('#quickBar').classList.toggle('with-nudge',!!nudge);
+ if(nudgeBox.dataset.key!==nudge){nudgeBox.innerHTML=nudge;nudgeBox.dataset.key=nudge;}
+ for(const b of [...box.querySelectorAll('button'),...nudgeBox.querySelectorAll('button')])b.disabled=explicitSaving||(starting&&!b.dataset.rangeNudge)||(b.dataset.action==='quickRepeat'&&!ready);
  for(const b of linkBox.querySelectorAll('button'))b.disabled=starting||explicitSaving;
 }
+// Saves start–end as a range of this video (or finds the identical one) and returns it.
+async function saveRange(start,end){
+ const same=current.loops.find(l=>l.start===start&&l.end===end);if(same)return same;
+ const loop={id:uid(),name:C.rangeName(start,end),start,end,count:null,updated:Date.now()};
+ current.loops.push(loop);current.lastId=loop.id;current.updated=Date.now();
+ if(!await persist(current.id)){current.loops=current.loops.filter(l=>l!==loop);renderSettings();return null;}
+ renderPresets();renderHome();return loop;
+}
+function playOnly(loop){const c=bookmarkChoice(current);c.ids=new Set([loop.id]);renderPresets();return repeatBookmarks(current.id,false);}
 async function markStart(){
  if(starting)return;
  try{const snapshot=await remoteRequest('mediaSnapshot');applyRemote(snapshot);marking={start:Math.round(snapshot.positionMs/100)};playbackMessage='';}
@@ -489,20 +512,62 @@ async function markEnd(){
   const snapshot=await remoteRequest('mediaSnapshot');applyRemote(snapshot);
   const end=Math.round(snapshot.positionMs/100);
   if(end<marking.start+5){toast(end<marking.start?'끝은 시작보다 뒤에서 눌러 주세요. 다시 들으려면 취소하고 처음부터 잡아 주세요.':'구간이 너무 짧아요. 조금 더 듣고 눌러 주세요.');return;}
-  draft={name:'',start:marking.start,end,count:null};selectedId=null;
-  syncForm();captureDraft();
-  await startLoop();
+  const error=C.validate({start:marking.start,end,count:null},loadedDuration);if(error)return toast(error);
+  const loop=await saveRange(marking.start,end);if(!loop)return;
+  marking=null;quickNew=false;
+  await playOnly(loop);
  }catch(error){playbackMessage=error.message;toast(error.message);}
  finally{renderSettings();}
 }
-async function quickSave(){
- if(!quickLoop||explicitSaving)return false;
- draft={...draft,start:quickLoop.start,end:quickLoop.end};selectedId=null;
- const ok=await saveLoop();
- if(ok){quickLoop=null;const saved=current.loops.find(l=>l.id===selectedId);if(saved)toast(`‘${saved.name}’(으)로 저장했어요. 이름은 북마크에서 바꿀 수 있어요.`);}
- renderSettings();return ok;
+// Restarts the running ranges from the one playing now (also after a nudge).
+async function restartRange(){
+ const run=runningHere();if(!run||starting)return;
+ const i=Math.min(remoteSnapshot?.rangeIndex??0,run.loops.length-1),loops=[...run.loops.slice(i),...run.loops.slice(0,i)];
+ const generation=editorGeneration,epoch=++remoteEpoch;starting=true;renderSettings();
+ try{
+  const snapshot=await remoteRequest('mediaStartSequence',{ranges:loops.map(l=>({startMs:l.start*100,endMs:l.end*100})),count:run.count??0});
+  if(generation!==editorGeneration||epoch!==remoteEpoch)return;
+  activeSequence={...run,loops};applyRemote(snapshot);
+ }catch(error){
+  if(generation===editorGeneration&&epoch===remoteEpoch){activeSequence=null;engine.stop();remoteSnapshot=null;playbackMessage=error.message;updateSourceError(error.message);toast(error.message);}
+ }finally{starting=false;if(editorOpen)renderSettings();}
 }
-function quickRetry(){if(!quickLoop)return;draft={...draft,start:quickLoop.start,end:quickLoop.end};startLoop();}
+// ±0.5 s on the range playing now: saved at once, the loop restarts after the taps settle.
+let nudgeTimer=null;
+function nudgeRange(spec){
+ const live=playingLoop(),loop=live&&current.loops.find(l=>l.id===live.id);if(!loop)return;
+ const [field,delta]=spec.split(':'),next={start:loop.start,end:loop.end};next[field]+=Number(delta);
+ const max=loadedDuration?Math.round(loadedDuration*10):Infinity;
+ if(next.start<0||next.end>max)return toast(next.start<0?'영상 처음이에요.':'영상 끝이에요.');
+ if(next.end-next.start<5)return toast('구간이 너무 짧아져요.');
+ const auto=loop.name===C.rangeName(loop.start,loop.end);
+ Object.assign(loop,next,{updated:Date.now()});if(auto)loop.name=C.rangeName(loop.start,loop.end);
+ for(const l of runningHere()?.loops||[])if(l.id===loop.id)Object.assign(l,loop);
+ renderPresets();renderSettings();
+ clearTimeout(nudgeTimer);
+ const id=current.id;
+ nudgeTimer=setTimeout(async()=>{if(current?.id!==id)return;await persist(id);restartRange();},500);
+}
+// Holding a chip opens 이름 바꾸기 · 시간 수정 · 삭제 for that range.
+function chipMenu(id){
+ const loop=current?.loops.find(l=>l.id===id);if(!loop||explicitSaving||starting)return;
+ showActions(`${loop.name}  (${C.fmt(loop.start)}–${C.fmt(loop.end)})`,[
+  {label:'이름 바꾸기',run:()=>askText('구간 이름',loop.name,text=>renameLoop(id,text))},
+  {label:'시간 수정',run:()=>openBookmarkEdit(current.id,id,false)},
+  {label:'삭제',danger:true,run:()=>deleteBookmark(current.id,id)},
+ ]);
+}
+async function renameLoop(id,text){
+ const loop=current?.loops.find(l=>l.id===id);if(!loop)return;
+ const old=loop.name;loop.name=text.slice(0,40);loop.updated=Date.now();
+ if(!await persist(current.id))loop.name=old;
+ for(const l of runningHere()?.loops||[])if(l.id===id)l.name=loop.name;
+ refreshBookmarks(current.id);renderSettings();
+}
+let pressTimer=null,pressFired=false;
+document.addEventListener('pointerdown',e=>{const chip=e.target.closest('[data-quick-choice]');if(!chip)return;pressFired=false;clearTimeout(pressTimer);pressTimer=setTimeout(()=>{pressFired=true;chipMenu(chip.dataset.quickChoice);},550);});
+for(const event of ['pointerup','pointercancel','pointerleave'])document.addEventListener(event,()=>clearTimeout(pressTimer),true);
+document.addEventListener('contextmenu',e=>{if(e.target.closest('[data-quick-choice]'))e.preventDefault();});
 function overlayNewLoop(){
  if(sourceChanged||explicitSaving)return;
  captureDraft();const now=nowTicks();selectedId=null;draft=newDraft(now===null?600:now);
@@ -574,7 +639,7 @@ window.onHeaderExpand=()=>{
  if(current.loops.length&&!sourceChanged)openBookmarks();
  else{setExpanded(true);setBookmarkView(false);}
 };
-function setExpanded(expanded){if(!expanded)setBookmarkView(false);document.body.classList.toggle('expanded',expanded);if(draft){writeDigits('start',draft.start);writeDigits('end',draft.end);}$('#expandButton').setAttribute('aria-expanded',expanded);$('#expandButton').textContent=expanded?'⌄':'⌃';if(floatingPanel)native('panelExpanded',{expanded});}
+function setExpanded(expanded){if(!expanded)grewForDialog=false;if(!expanded)setBookmarkView(false);document.body.classList.toggle('expanded',expanded);if(draft){writeDigits('start',draft.start);writeDigits('end',draft.end);}$('#expandButton').setAttribute('aria-expanded',expanded);$('#expandButton').textContent=expanded?'⌄':'⌃';if(floatingPanel)native('panelExpanded',{expanded});}
 window.setPanelExpanded=expanded=>{if(!expanded)setBookmarkView(false);document.body.classList.toggle('expanded',expanded);if(draft){writeDigits('start',draft.start);writeDigits('end',draft.end);}};
 async function receiveLink(value,openSettings=true){
  const generation=++linkGeneration;const parsed=C.parseLink(value);if(!parsed){$('#urlError').textContent='YouTube 링크를 확인해 주세요.';toast('YouTube 링크를 확인해 주세요.');return false;}
@@ -598,10 +663,13 @@ window.receiveFloatingYouTubeLink=async value=>{
  }
  return opened;
 };
-function fitDialog(){if(floatingPanel&&!document.body.classList.contains('expanded'))setExpanded(true);}
+// A dialog needs the big window; when it grew only for the dialog, shrink back once it is done.
+let grewForDialog=false;
+function fitDialog(){if(floatingPanel&&!document.body.classList.contains('expanded')){setExpanded(true);grewForDialog=true;}}
+for(const dialog of $$('dialog'))dialog.addEventListener('close',()=>setTimeout(()=>{if(grewForDialog&&!$('dialog[open]')){grewForDialog=false;if(document.body.classList.contains('expanded')&&!document.body.classList.contains('bookmark-view'))setExpanded(false);}},0));
 function showActions(title,actions){fitDialog();const d=$('#actionDialog');d.innerHTML=`<div class="dialog-head"><h2>${esc(title)}</h2><button class="icon-button" data-action="closeActions" aria-label="닫기">${icon('close')}</button></div>`;for(const action of actions){const b=document.createElement('button');b.className='dialog-action'+(action.danger?' danger':'');b.textContent=action.label;b.onclick=()=>{d.close();action.run();};d.appendChild(b);}d.showModal();}
 function askText(title,value,onSave){fitDialog();const d=$('#actionDialog');d.innerHTML=`<form id="renameForm"><div class="dialog-head"><h2>${esc(title)}</h2><button type="button" class="icon-button" data-action="closeActions" aria-label="닫기">${icon('close')}</button></div><input id="renameInput" maxlength="160" style="width:100%;padding:13px;margin:18px 0" value="${esc(value)}" required><button class="button primary full" type="submit">저장</button></form>`;$('#renameForm').onsubmit=e=>{e.preventDefault();const text=$('#renameInput').value.trim();if(!text)return;d.close();onSave(text);};d.showModal();$('#renameInput').focus();}
-async function selectBookmark(videoId,id){if(!await receiveLink('https://youtu.be/'+videoId,true))return;const video=getVideo(videoId);if(!video?.loops.some(l=>l.id===id))return toast('이 영상의 북마크를 다시 확인해 주세요.');openEditor(videoId,id);setExpanded(true);}
+async function selectBookmark(videoId,id){if(!await receiveLink('https://youtu.be/'+videoId,true))return;const video=getVideo(videoId);if(!video?.loops.some(l=>l.id===id))return toast('이 영상의 구간을 다시 확인해 주세요.');openEditor(videoId,id);setExpanded(true);}
 function refreshBookmarks(videoId){renderHome();if(editorOpen&&current?.id===videoId)renderPresets();if(detailId===videoId)showDetail(videoId);}
 
 let editingBookmark = null;
@@ -651,7 +719,7 @@ async function saveBookmarkEdit(event) {
  const video = getVideo(editing.videoId);
  const index = video?.loops.findIndex(loop => loop.id === editing.id) ?? -1;
  if (index === -1 || (!editing.inLibrary && sourceChanged)) {
-  $('#editBookmarkError').textContent = '이 영상의 북마크를 다시 열어 주세요.';
+  $('#editBookmarkError').textContent = '이 영상의 구간을 다시 열어 주세요.';
   return;
  }
  const original = video.loops[index];
@@ -660,7 +728,7 @@ async function saveBookmarkEdit(event) {
   name: $('#editBookmarkName').value.trim() || original.name,
   start: readDigitValue($('#editStartDigits')),
   end: readDigitValue($('#editEndDigits')),
-  count: $('#editBookmarkInfinite').checked ? null : Number($('#editBookmarkCount').value),
+  // The per-range count field is gone: how often to repeat is chosen next to 반복.
  };
  const error = C.validate(updated, current === video && !sourceChanged ? loadedDuration : 0);
  if (error) {
@@ -695,14 +763,14 @@ async function saveBookmarkEdit(event) {
  }
  closeBookmarkEdit();
  refreshBookmarks(video.id);
- toast('북마크를 수정했어요.');
+ toast('구간을 수정했어요.');
 }
 
 function confirmBookmarkDelete() {
  const editing = editingBookmark;
  const loop = editing && getVideo(editing.videoId)?.loops.find(item => item.id === editing.id);
  if (!loop || explicitSaving) return;
- showActions(`‘${loop.name}’ 북마크를 삭제할까요?`, [
+ showActions(`‘${loop.name}’ 구간을 삭제할까요?`, [
   { label: '취소', run: () => {} },
   { label: '삭제', danger: true, run: () => {
    closeBookmarkEdit();
@@ -732,7 +800,7 @@ async function deleteBookmark(videoId,id){
  if(activeSequence?.videoId===videoId&&activeSequence.loops.some(loop=>loop.id===id))stopPlayback();
  if(current?.id===videoId&&selectedId===id){selectedId=null;stopPlayback();}
  video.updated=Date.now();const ok=await persist(videoId);explicitSaving=false;$('.settings-side').inert=false;if(!ok){Object.assign(video,JSON.parse(previous));if(current?.id===videoId)selectedId=video.draftId;return refreshBookmarks(videoId);}
- bookmarkChoice(video).ids.delete(id);undoEntry={videoId,loop:removed,index,selected,savedSelection};refreshBookmarks(videoId);if(editorOpen)renderSettings();toast('북마크를 삭제했어요.',true);
+ bookmarkChoice(video).ids.delete(id);undoEntry={videoId,loop:removed,index,selected,savedSelection};refreshBookmarks(videoId);if(editorOpen)renderSettings();toast('구간을 삭제했어요.',true);
 }
 async function undoDelete(){
  const entry=undoEntry;if(!entry||explicitSaving)return;const video=getVideo(entry.videoId);if(!video||video.loops.some(l=>l.id===entry.loop.id))return;
@@ -768,7 +836,11 @@ document.addEventListener('click',e=>{
  paintChoiceOrder(video, $(inLibrary ? '#detailBookmarks' : '#savedLoopList'));
  updateBookmarkControls(video, $(inLibrary ? '#detailSequenceControls' : '#overlaySequenceControls'), inLibrary);
  return;
-}if(b.dataset.quickChoice){if(!editorOpen||sourceChanged||starting)return;const c=bookmarkChoice(current),k=b.dataset.quickChoice;if(!current.loops.some(l=>l.id===k))return;if(c.ids.has(k))c.ids.delete(k);else c.ids.add(k);renderPresets();renderSettings();return;}if(b.dataset.action){actions[b.dataset.action]?.();return;}if(b.dataset.preset)return selectBookmark(b.dataset.owner,b.dataset.preset);if(b.dataset.video)return showDetail(b.dataset.video);if(b.dataset.edit)return selectBookmark(b.dataset.owner,b.dataset.edit);if(b.dataset.play)return openEditor(detailId,b.dataset.play,true);if(b.dataset.menu)return loopMenu(b.dataset.owner,b.dataset.menu);if(b.dataset.nudge)nudge(b.dataset.nudge);});
+}if(b.dataset.rangeNudge)return nudgeRange(b.dataset.rangeNudge);
+ if(b.dataset.quickChoice){if(pressFired){pressFired=false;return;}if(!editorOpen||sourceChanged||starting)return;const c=bookmarkChoice(current),k=b.dataset.quickChoice;if(!current.loops.some(l=>l.id===k))return;if(c.ids.has(k))c.ids.delete(k);else c.ids.add(k);renderPresets();renderSettings();
+  // While looping, a chip tap changes what plays right away.
+  if(engine.active&&runningHere()){if(c.ids.size)repeatBookmarks(current.id,false);else startLoop();}
+  return;}if(b.dataset.action){actions[b.dataset.action]?.();return;}if(b.dataset.preset)return selectBookmark(b.dataset.owner,b.dataset.preset);if(b.dataset.video)return showDetail(b.dataset.video);if(b.dataset.edit)return selectBookmark(b.dataset.owner,b.dataset.edit);if(b.dataset.play)return openEditor(detailId,b.dataset.play,true);if(b.dataset.menu)return loopMenu(b.dataset.owner,b.dataset.menu);if(b.dataset.nudge)nudge(b.dataset.nudge);});
 document.addEventListener('change', event => {
  const select = event.target.closest('[data-sequence-count]');
  if (!select) return;
@@ -854,8 +926,8 @@ async function openSettings(){
   <p class="settings-version">Loopnote ${esc(info.version||'')}</p>
   <button class="dialog-action" data-action="settingsPermissions">표시 권한·시작 설정</button>
   <button class="dialog-action" data-action="notificationAccess">유튜브 재생 감지 (알림 접근) <small>${info.access?'허용됨':'허용 필요'}</small></button>
-  ${info.backup?`<button class="dialog-action" data-action="exportBackup">북마크 내보내기 <small>백업 파일로 저장</small></button>
-  <button class="dialog-action" data-action="importBackup">북마크 가져오기 <small>지금 북마크에 추가</small></button>`:''}
+  ${info.backup?`<button class="dialog-action" data-action="exportBackup">구간 내보내기 <small>백업 파일로 저장</small></button>
+  <button class="dialog-action" data-action="importBackup">구간 가져오기 <small>지금 구간에 추가</small></button>`:''}
   <button class="dialog-action" data-action="copyErrorLog">오류 기록 복사 <small>${info.errors?`${info.errors}건`:'기록 없음'}</small></button>`;
  d.showModal();
 }
@@ -863,14 +935,14 @@ async function exportBackup(){
  $('#actionDialog').close();
  if(backupBusy)return;
  await saveQueue;
- if(!videos.some(v=>v.loops.length))return toast('내보낼 북마크가 없어요.');
+ if(!videos.some(v=>v.loops.length))return toast('내보낼 구간이 없어요.');
  backupBusy=true;
  try{
   const date=new Date().toISOString().slice(0,10);
   await nativeCall('exportBackup',{json:JSON.stringify(C.backupFile(videos),null,1),name:`Loopnote-백업-${date}.json`});
  }catch(error){backupBusy=false;toast(error.message);}
 }
-window.onBackupExported=(ok,message)=>{backupBusy=false;if(ok)toast('북마크를 파일로 저장했어요.');else if(message)toast(message);};
+window.onBackupExported=(ok,message)=>{backupBusy=false;if(ok)toast('구간을 파일로 저장했어요.');else if(message)toast(message);};
 async function importBackup(){
  $('#actionDialog').close();
  if(backupBusy)return;
@@ -886,7 +958,7 @@ window.onBackupImported=async(ok,text)=>{
   await saveQueue;
   acceptLibrary(await nativeCall('load'));
   const result=C.mergeBackup(videos,data);
-  if(!result.changed.length)return toast('새로 추가할 북마크가 없어요. 이미 모두 들어 있어요.');
+  if(!result.changed.length)return toast('새로 추가할 구간이 없어요. 이미 모두 들어 있어요.');
   let failed=0;
   for(const id of result.changed)if(!await persist(id))failed++;
   acceptLibrary(await nativeCall('load'));
@@ -900,14 +972,12 @@ async function copyErrorLog(){
  $('#actionDialog').close();
  try{await nativeCall('copyErrorLog');toast('오류 기록을 복사했어요. 제보할 때 붙여 넣어 주세요.');}catch(error){toast(error.message);}
 }
-Object.assign(actions,{markStart,markEnd,quickSave,quickRetry,overlayNewLoop,
+Object.assign(actions,{markStart,markEnd,restartRange,overlayNewLoop,
  cancelMark:()=>{marking=null;renderSettings();},
  quickNew:()=>{quickNew=true;playbackMessage='';renderSettings();},
  quickNewBack:()=>{quickNew=false;renderSettings();},
  quickManual:()=>{quickManual=true;quickNew=false;playbackMessage='';renderSettings();},
  quickBack:()=>{quickManual=false;renderSettings();},
- quickDiscard:()=>{quickLoop=null;playbackMessage='';renderSettings();},
- quickEdit:()=>{if(!quickLoop)return;draft={...draft,start:quickLoop.start,end:quickLoop.end};quickLoop=null;quickManual=true;playbackMessage='';syncForm();captureDraft();},
  quickRepeat:()=>{if(current)repeatBookmarks(current.id,false);},
 });
 Object.assign(actions,{openSettings,exportBackup,importBackup,copyErrorLog,

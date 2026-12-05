@@ -450,3 +450,13 @@ dialog::backdrop { background: #143c653e; }
 .sequence-row .sequence-order { flex: 1 1 auto; min-width: 0; margin: 0; font-weight: 700; color: var(--text); }
 .sequence-row select { flex: 0 0 auto; padding: 6px 8px; font-size: 13px; font-weight: 700; }
 #saveButton { white-space: nowrap; }
+/* ---- v8: playing chip, ±0.5 s row while looping ---- */
+.quick-chip.playing { border-color: var(--blue); background: var(--blue); color: #fff; }
+.quick-chip.playing b { color: #fff; }
+.quick-chip { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.quick-nudge { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.quick-nudge.hidden { display: none; }
+.quick-nudge button { min-height: 32px; padding: 0 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--blue-dark); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.quick-bar.with-nudge { gap: 6px; padding-top: 0; }
+.quick-bar.with-nudge .quick-status { min-height: 20px; }
+.quick-bar.with-nudge .quick-chip, .quick-bar.with-nudge .quick-buttons .button { min-height: 42px; }

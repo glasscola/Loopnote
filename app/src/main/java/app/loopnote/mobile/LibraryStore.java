@@ -16,7 +16,7 @@ final class LibraryStore {
   for(int i=0;i<old.length();i++){JSONObject v=old.getJSONObject(i);if(v.getString("id").equals(id)){exists=true;revision=Math.max(revision,v.optLong("rev",0));}else next.put(v);}
   // A deleted video keeps its revision counter; re-creating it (expected 0) must not look like a conflict.
   if(!exists&&expected==0&&value!=null)expected=revision;
-  if(expected!=revision)throw new Exception("다른 창에서 이 영상의 북마크가 바뀌었어요. 앱 또는 공유 창을 다시 열어 최신 정보를 불러와 주세요.");
+  if(expected!=revision)throw new Exception("다른 창에서 이 영상의 구간이 바뀌었어요. 앱 또는 공유 창을 다시 열어 최신 정보를 불러와 주세요.");
   long updated=revision+1;if(value!=null){JSONObject video=new JSONObject(value);if(!id.equals(video.getString("id")))throw new Exception("다른 영상의 구간은 저장할 수 없어요.");video.getJSONArray("loops");video.put("rev",updated);next.put(video);}
   String encoded=next.toString();if(encoded.length()>4000000)throw new Exception("저장할 구간 정보가 너무 커요.");
   if(!p.edit().putString("library",encoded).putLong("video_rev_"+id,updated).commit()||!encoded.equals(p.getString("library",null)))throw new Exception("기기 저장소에 저장하지 못했어요.");return updated;

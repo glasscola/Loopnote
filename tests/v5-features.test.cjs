@@ -72,3 +72,9 @@ test('예전 버전이 저장한 "제목 없는 영상"은 빈 제목으로 본�
   assert.equal(video.title, '');
   assert.equal(C.acceptTitle(video, '진짜 제목'), true);
 });
+
+test('v8: new ranges are named by their times', () => {
+  assert.equal(C.rangeName(724, 1015), '1:12~1:41');
+  assert.equal(C.rangeName(0, 95), '0:00~0:09');
+  assert.equal(C.rangeName(37230, 37530), '1:02:03~1:02:33');
+});
